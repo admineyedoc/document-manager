@@ -5,10 +5,13 @@
 Generates sample documents (text PDF, scanned image, sideways scan, as-is import), uploads them,
 waits for processing and checks the results. Uses only the stdlib + PyMuPDF + Pillow (already
 dependencies). Never calls the AI: it switches AI mode off for the run and restores it afterwards.
-Run it against an empty/test library — it adds documents.
+Run it against an empty/test library — it adds documents. If the server has a login, set
+DM_USERNAME / DM_PASSWORD in the environment.
 """
+import base64
 import io
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -21,8 +24,14 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765").rstrip("/
 RUN = uuid.uuid4().hex[:6]  # makes files unique so repeated runs aren't deduplicated
 
 
+AUTH = {}
+if os.environ.get("DM_PASSWORD"):
+    token = base64.b64encode(f"{os.environ.get('DM_USERNAME', 'admin')}:{os.environ['DM_PASSWORD']}".encode()).decode()
+    AUTH = {"Authorization": f"Basic {token}"}
+
+
 def call(method, path, body=None, headers=None):
-    req = urllib.request.Request(BASE + path, data=body, method=method, headers=headers or {})
+    req = urllib.request.Request(BASE + path, data=body, method=method, headers={**AUTH, **(headers or {})})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read() or b"null")
 

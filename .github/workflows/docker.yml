@@ -6,8 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
 jobs:
-  docker:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -19,14 +22,53 @@ jobs:
       - name: Start container
         run: |
           docker run -d --name dm -p 127.0.0.1:8765:8765 document-manager:ci
-          for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8765/api/changes && break
-            sleep 1
-          done
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/healthz && break; sleep 1; done
 
       - name: Smoke test (Tesseract OCR, no AI)
         run: docker exec dm python tests/smoke_test.py http://127.0.0.1:8765
 
+      - name: Login is enforced when DM_PASSWORD is set (Synology-style user id)
+        run: |
+          docker run -d --name dm-auth --user 1026:100 -e DM_PASSWORD=ci-secret -p 127.0.0.1:8766:8765 \
+            --tmpfs /data:uid=1026 --tmpfs /inbox:uid=1026 document-manager:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8766/healthz && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/settings)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:wrong http://127.0.0.1:8766/api/settings)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-secret http://127.0.0.1:8766/api/settings)" = 200
+          docker exec -e DM_PASSWORD=ci-secret dm-auth python tests/smoke_test.py http://127.0.0.1:8765
+
       - name: Container logs
         if: always()
-        run: docker logs dm
+        run: |
+          docker logs dm || true
+          docker logs dm-auth || true
+
+  publish:
+    # Multi-arch image (Intel/AMD + ARM) for NAS / servers: ghcr.io/<owner>/document-manager
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

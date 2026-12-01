@@ -1,6 +1,8 @@
 """FastAPI app: REST API + static single-page front end."""
+import base64
 import logging
 import mimetypes
+import secrets
 import os
 import tempfile
 from contextlib import asynccontextmanager
@@ -8,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -21,6 +23,9 @@ STATIC = Path(__file__).parent / "static"
 
 @asynccontextmanager
 async def lifespan(_app):
+    if config.HOST not in ("127.0.0.1", "localhost", "::1") and not config.AUTH_PASSWORD:
+        log.warning("Listening on %s without a password. Set DM_PASSWORD unless access is restricted "
+                    "another way (e.g. Docker publishing the port on 127.0.0.1 only).", config.HOST)
     db.init()
     processor.resume_pending()
     watcher.start()
@@ -37,6 +42,30 @@ async def no_stale_ui(request, call_next):
     if not request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+@app.middleware("http")
+async def basic_auth(request, call_next):
+    """Optional login: active only when DM_PASSWORD is set. /healthz stays open for container health checks."""
+    if not config.AUTH_PASSWORD or request.url.path == "/healthz":
+        return await call_next(request)
+    header = request.headers.get("authorization", "")
+    if header[:6].lower() == "basic ":
+        try:
+            user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+        except Exception:
+            user = pw = ""
+        ok_user = secrets.compare_digest(user.encode(), config.AUTH_USERNAME.encode())
+        ok_pw = secrets.compare_digest(pw.encode(), config.AUTH_PASSWORD.encode())
+        if ok_user and ok_pw:
+            return await call_next(request)
+    return Response("Login required", status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="Document Manager", charset="UTF-8"'})
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
 
 
 def _doc_or_404(doc_id: int, with_content=False) -> dict:

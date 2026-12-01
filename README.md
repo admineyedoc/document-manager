@@ -32,9 +32,15 @@ docker compose up -d --build      # http://127.0.0.1:8765
   for other languages, and set `DM_OCR_LANGS` to match.
 - The container runs as UID 1000, so the `./data` and `./inbox` folders on the host must be writable by that user.
 
-> **Security:** the app has **no login**. Docker only publishes it on `127.0.0.1`. To use it from other
-> devices, put it behind a reverse proxy with authentication (e.g. Caddy or nginx with basic auth, or Tailscale)
-> instead of publishing the port on your network.
+> **Security:** without `DM_PASSWORD` the app has **no login**. That's why the compose file only publishes it on `127.0.0.1`.
+> To use it from other devices, set `DM_PASSWORD`, put HTTPS in front of it (reverse proxy), and don't expose it to the internet.
+
+A prebuilt multi-arch image (amd64 and arm64) is published to `ghcr.io/admineyedoc/document-manager:latest` on every push to `main`.
+
+### Synology NAS
+See **[synology/README.md](synology/README.md)**. It covers Container Manager setup, user IDs, HTTPS through the DSM reverse proxy,
+and pointing your scanner at the NAS share.
+
 
 ### Testing
 `python tests/smoke_test.py http://127.0.0.1:8765` uploads generated sample documents and checks the results.
@@ -124,6 +130,8 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 |---|---|---|
 | `DM_DATA_DIR` | `./data` | database, filed documents, thumbnails |
 | `DM_HOST` | `127.0.0.1` | `0.0.0.0` in Docker |
+| `DM_PASSWORD` | *(none)* | enables a login (HTTP Basic auth); set it whenever other devices can reach the app |
+| `DM_USERNAME` | `admin` | login name, used when `DM_PASSWORD` is set |
 | `DM_PORT` | `8765` | |
 | `DM_WATCH_DIR` | `~/Scanner Inbox` | default scanner inbox (`/inbox` in Docker) |
 | `DM_OCR_ENGINE` | `auto` | `vision` (macOS), `tesseract`, or `none` |
@@ -146,6 +154,7 @@ app/ai.py         Claude fallback (structured output)
 app/db.py         SQLite schema, FTS5 search, facets
 app/static/       single-page UI (no build step)
 tests/            end-to-end smoke test
+synology/         Container Manager project + setup guide
 Dockerfile, docker-compose.yml, .github/workflows/docker.yml
 data/             your library (git-ignored)
 ```

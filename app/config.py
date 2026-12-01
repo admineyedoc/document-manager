@@ -12,6 +12,11 @@ DB_PATH = DATA_DIR / "documents.db"
 HOST = os.environ.get("DM_HOST", "127.0.0.1")  # Docker sets 0.0.0.0 (publish the port to 127.0.0.1 only)
 PORT = int(os.environ.get("DM_PORT", "8765"))
 
+# Optional login (HTTP Basic auth). Set DM_PASSWORD whenever the app is reachable from other devices
+# (NAS, server). Use HTTPS in front of it (e.g. Synology reverse proxy) so the password isn't sent in clear.
+AUTH_USERNAME = os.environ.get("DM_USERNAME", "admin")
+AUTH_PASSWORD = os.environ.get("DM_PASSWORD") or None
+
 # Default scanner inbox (watch folder); can be changed in Settings. Docker uses /inbox.
 DEFAULT_WATCH_DIR = os.environ.get("DM_WATCH_DIR", str(Path.home() / "Scanner Inbox"))
 

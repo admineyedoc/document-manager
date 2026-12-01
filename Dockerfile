@@ -1,5 +1,7 @@
 # Document Manager — Linux container with Tesseract OCR (English + French + orientation detection)
 FROM python:3.14-slim
+LABEL org.opencontainers.image.source="https://github.com/admineyedoc/document-manager" \
+      org.opencontainers.image.description="Local-first document ingestion, renaming and search"
 
 ARG OCR_LANG_PACKS="tesseract-ocr-eng tesseract-ocr-fra"
 RUN apt-get update \
@@ -14,6 +16,7 @@ COPY app ./app
 COPY tests ./tests
 
 ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     DM_HOST=0.0.0.0 \
     DM_PORT=8765 \
     DM_DATA_DIR=/data \
@@ -21,6 +24,7 @@ ENV PYTHONUNBUFFERED=1 \
     DM_OCR_ENGINE=tesseract \
     DM_OCR_LANGS=eng+fra
 
+# Runs as UID 1000 by default; override with `user:` (e.g. Synology users are 1026+)
 RUN useradd --create-home --uid 1000 dm \
  && mkdir -p /data /inbox \
  && chown dm:dm /data /inbox
@@ -29,6 +33,6 @@ USER dm
 VOLUME ["/data", "/inbox"]
 EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/changes', timeout=4)"
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=4)"
 
 CMD ["python", "-m", "app.main"]

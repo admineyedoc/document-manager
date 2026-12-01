@@ -1,0 +1,72 @@
+# Running Document Manager on a Synology NAS
+
+The NAS downloads a prebuilt image, `ghcr.io/admineyedoc/document-manager:latest`. It's published for both
+Intel/AMD and ARM, so it works on any NAS that can run **Container Manager** (DSM 7.2 or newer). Check Package Center
+to see whether your model has Container Manager.
+
+## 1. Prepare folders and your user ID
+
+1. **Create the folders.** In **File Station**, create:
+   - `docker/document-manager/data`: the library (database and filed documents). Include it in your Hyper Backup task.
+   - A shared folder for scans, e.g. `Scans`. This is the scanner inbox.
+2. **Find your user and group IDs.** Enable SSH (Control Panel → Terminal & SNMP), SSH in and run `id`.
+   You'll see something like `uid=1026(you) gid=100(users)`. You can disable SSH again afterwards.
+   The container runs as this user, so the files it creates belong to you.
+
+## 2. Create the project
+
+1. Open **Container Manager → Project → Create**.
+2. **Name:** `document-manager`. **Path:** `/volume1/docker/document-manager`.
+3. **Source:** "Create docker-compose.yml". Paste [`docker-compose.yml`](docker-compose.yml) and edit:
+   - `user:` your `uid:gid` from step 1
+   - the two volume paths, if yours differ
+   - **`DM_PASSWORD`**: required, because the app is reachable from your network
+   - `ANTHROPIC_API_KEY`: optional; leave it empty for local-only processing
+4. Click **Next**, then **Done**. Container Manager downloads the image and starts it.
+
+Open `http://<nas-ip>:8765` and sign in with `admin` and your password.
+
+## 3. HTTPS (recommended)
+
+The login uses HTTP Basic auth, so it needs HTTPS. Otherwise the password crosses your network unencrypted.
+1. **Add a reverse proxy rule.** Go to **Control Panel → Login Portal → Advanced → Reverse Proxy → Create**:
+   - Source: `HTTPS`, hostname e.g. `docs.<yourname>.synology.me`, port `443`
+   - Destination: `HTTP`, `localhost`, port `8765`
+2. **Get a certificate.** In **Control Panel → Security → Certificate**, get a Let's Encrypt certificate for that hostname
+   and assign it to the reverse-proxy entry.
+3. **Close the plain-HTTP port (optional).** Once HTTPS works, change the compose `ports:` line to `"127.0.0.1:8765:8765"`.
+   The app is then only reachable through the proxy.
+
+Don't port-forward this to the internet. For access away from home, use Synology's **Tailscale** package or a VPN.
+
+## 4. Point the scanner at the inbox
+
+- **ScanSnap Home on a computer:** connect to the NAS share first (macOS: Finder → Go → Connect to Server →
+  `smb://<nas-ip>/Scans`). Then set your ScanSnap Home profile's **Save to** folder to that share.
+- **ScanSnap models that save directly to a network folder:** if your model supports this, point it at the `Scans` share.
+- **Already-processed files:** drop them in `Scans/Import as-is/`. They keep their names and skip analysis and AI.
+
+Scans pile up safely while the container is stopped and are imported when it starts.
+
+## Updating
+
+The image is rebuilt on every push to `main`, after the tests pass. To update:
+- **Container Manager:** **Project → document-manager → Stop**, then **Image → ghcr.io/admineyedoc/document-manager →
+  Update** (or delete the image and pull it again), then start the project.
+  Menu names vary a little between DSM versions.
+- **Over SSH:** `cd /volume1/docker/document-manager && sudo docker compose pull && sudo docker compose up -d`
+
+Your library lives in the data folder and survives updates.
+
+## Performance
+
+OCR runs on the NAS CPU. Expect a few seconds per scanned page on a Celeron/Atom, and faster on Ryzen models.
+`DM_WORKERS: "1"` keeps the NAS responsive. Documents with a text layer, e.g. searchable PDFs from ScanSnap,
+skip OCR and are nearly instant.
+
+## Troubleshooting
+
+- **"Permission denied" in the container log:** the `user:` IDs don't match the owner of the data or Scans folders. Run `id` again,
+  or give that user read/write permission on both shared folders.
+- **Nothing gets imported:** in ⚙ Settings, check that the scanner inbox shows `/inbox`. That's the path inside the container.
+- **Logs:** Container Manager → Container → document-manager → Log.
