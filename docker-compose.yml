@@ -1,0 +1,17 @@
+# docker compose up -d   ->   http://127.0.0.1:8765
+services:
+  document-manager:
+    build: .
+    image: document-manager:latest
+    container_name: document-manager
+    restart: unless-stopped
+    ports:
+      # Published on localhost only: the app has no login. See README before exposing it on a network.
+      - "127.0.0.1:${DM_PORT:-8765}:8765"
+    volumes:
+      - ${DM_LIBRARY:-./data}:/data            # database + filed documents
+      - ${DM_INBOX:-./inbox}:/inbox            # scanner inbox (watch folder); "Import as-is" subfolder inside
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optional, for the AI fallback
+      DM_AI_MODE: ${DM_AI_MODE:-auto}
+      DM_OCR_LANGS: ${DM_OCR_LANGS:-eng+fra}

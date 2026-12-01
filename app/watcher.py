@@ -17,7 +17,7 @@ from . import config, db, processor
 
 log = logging.getLogger(__name__)
 
-DEFAULT_DIR = Path.home() / "Scanner Inbox"   # outside ~/Documents, so no macOS privacy prompt
+DEFAULT_DIR = Path(config.DEFAULT_WATCH_DIR).expanduser()  # ~/Scanner Inbox: outside ~/Documents, so no macOS privacy prompt
 POLL_SECONDS = 3
 STABLE_SECONDS = 4
 FAILED_DIR = "Failed"

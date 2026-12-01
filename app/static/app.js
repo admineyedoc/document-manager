@@ -357,6 +357,7 @@ async function openSettings() {
   form.ai_model.value = s.ai_model;
   form.watch_enabled.checked = s.watch.enabled;
   form.watch_dir.value = s.watch.folder;
+  $("#watch-open").hidden = !s.can_open_folder;
   const w = s.watch, li = w.last_import;
   $("#watch-status").innerHTML = [
     w.enabled ? (w.exists ? '<span class="ok">✓ Watching</span>' : '<span class="bad">⚠ Folder missing</span>') : "Off",
@@ -366,7 +367,7 @@ async function openSettings() {
     w.last_error ? `<span class="bad">${esc(w.last_error)}</span>` : "",
   ].filter(Boolean).join(" · ");
   $("#settings-status").innerHTML = `
-    <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? "✓ Local OCR (Apple Vision) available" : "⚠ Local OCR unavailable — scanned documents need AI"}</div>
+    <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `✓ Local OCR: ${esc(s.ocr_engine)}` : "⚠ No local OCR engine — scanned documents need AI (install Tesseract)"}</div>
     <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic credentials found" : "⚠ No Anthropic credentials — set ANTHROPIC_API_KEY or run <code>ant auth login</code>, then restart"}</div>
     <div class="muted">Library: ${esc(s.data_dir)}</div>`;
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}

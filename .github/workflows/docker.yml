@@ -1,0 +1,32 @@
+name: Docker build & smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t document-manager:ci .
+
+      - name: Start container
+        run: |
+          docker run -d --name dm -p 127.0.0.1:8765:8765 document-manager:ci
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8765/api/changes && break
+            sleep 1
+          done
+
+      - name: Smoke test (Tesseract OCR, no AI)
+        run: docker exec dm python tests/smoke_test.py http://127.0.0.1:8765
+
+      - name: Container logs
+        if: always()
+        run: docker logs dm

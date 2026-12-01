@@ -3,16 +3,51 @@
 A local web app that ingests PDFs and photos/scans of documents, reads them **on this Mac**, renames and files
 them by their contents, and lets you search everything.
 
+Runs on **macOS**, **Linux** and in **Docker**. Everything is local; nothing leaves the machine
+unless the optional AI fallback is triggered.
+
+## Install
+
+### macOS
 ```
-./run.sh          # opens http://127.0.0.1:8765
+./run.sh          # first run creates .venv; then opens http://127.0.0.1:8765
 ```
+OCR uses Apple Vision, which is built in, so nothing else needs installing.
+
+### Linux (Debian/Ubuntu; other distros have equivalent packages)
+```
+sudo apt install python3 python3-venv tesseract-ocr tesseract-ocr-osd tesseract-ocr-eng tesseract-ocr-fra
+./run.sh
+```
+OCR uses Tesseract. Set the languages with `DM_OCR_LANGS`, e.g. `eng+fra`, and install a `tesseract-ocr-<lang>` pack for each one.
+
+### Docker
+```
+docker compose up -d --build      # http://127.0.0.1:8765
+```
+- `./data` holds the library (database and filed documents) and `./inbox` is the scanner inbox.
+  You can change both with `DM_LIBRARY=/path` and `DM_INBOX=/path`, for example to point the inbox at a network share your scanner saves to.
+- For the AI fallback, put `ANTHROPIC_API_KEY=...` in a `.env` file next to `docker-compose.yml`. The `.env` file is git-ignored.
+- The image includes Tesseract with English and French. Build with `--build-arg OCR_LANG_PACKS="tesseract-ocr-eng tesseract-ocr-deu"`
+  for other languages, and set `DM_OCR_LANGS` to match.
+- The container runs as UID 1000, so the `./data` and `./inbox` folders on the host must be writable by that user.
+
+> **Security:** the app has **no login**. Docker only publishes it on `127.0.0.1`. To use it from other
+> devices, put it behind a reverse proxy with authentication (e.g. Caddy or nginx with basic auth, or Tailscale)
+> instead of publishing the port on your network.
+
+### Testing
+`python tests/smoke_test.py http://127.0.0.1:8765` uploads generated sample documents and checks the results.
+Run it against a test library, because it adds documents; AI is switched off while it runs. GitHub Actions builds the Docker image and runs
+this test on every push.
 
 ## What happens when you add a document
 
 1. **Dedupe** – identical files (SHA-256) are detected and skipped.
 2. **Text extraction (local)**
    - PDFs: embedded text layer via PyMuPDF.
-   - Scanned PDF pages and images: Apple Vision OCR (on-device, no network).
+   - Scanned PDF pages and images: OCR runs on this machine, with no network. It uses Apple Vision on macOS and Tesseract
+     on Linux/Docker. Choose the engine with `DM_OCR_ENGINE=auto|vision|tesseract|none`.
    - Sideways / upside-down scans are detected from text geometry and **straightened in the stored file**
      (image rotated; PDF page `/Rotate` set losslessly).
 3. **Analysis (local, rule-based)** – `app/analyze.py`
@@ -88,7 +123,11 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | Var | Default | |
 |---|---|---|
 | `DM_DATA_DIR` | `./data` | database, filed documents, thumbnails |
-| `DM_PORT` | `8765` | bound to 127.0.0.1 only |
+| `DM_HOST` | `127.0.0.1` | `0.0.0.0` in Docker |
+| `DM_PORT` | `8765` | |
+| `DM_WATCH_DIR` | `~/Scanner Inbox` | default scanner inbox (`/inbox` in Docker) |
+| `DM_OCR_ENGINE` | `auto` | `vision` (macOS), `tesseract`, or `none` |
+| `DM_OCR_LANGS` | `eng` | Tesseract languages, e.g. `eng+fra` |
 | `DM_AI_MODE` | `auto` | initial mode: `off`, `auto`, `always` |
 | `DM_AI_MODEL` | `claude-opus-5-5` | |
 | `DM_WORKERS` | `2` | parallel processing threads |
@@ -101,10 +140,12 @@ Thresholds (OCR DPI, confidence cut-offs) are in `app/config.py`.
 app/main.py       FastAPI routes + static UI
 app/processor.py  pipeline: ingest → extract → analyze → (AI) → rename/file
 app/extract.py    PDF text / OCR orchestration, thumbnails, straightening
-app/ocr.py        Apple Vision OCR + orientation detection
+app/ocr.py        OCR engines (Apple Vision / Tesseract) + orientation detection
 app/analyze.py    local classification & metadata rules, filename builder
 app/ai.py         Claude fallback (structured output)
 app/db.py         SQLite schema, FTS5 search, facets
 app/static/       single-page UI (no build step)
+tests/            end-to-end smoke test
+Dockerfile, docker-compose.yml, .github/workflows/docker.yml
 data/             your library (git-ignored)
 ```

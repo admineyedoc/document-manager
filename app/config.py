@@ -9,8 +9,11 @@ INCOMING_DIR = DATA_DIR / "incoming"  # uploads waiting to be processed
 THUMBS_DIR = DATA_DIR / "thumbs"
 DB_PATH = DATA_DIR / "documents.db"
 
-HOST = os.environ.get("DM_HOST", "127.0.0.1")
+HOST = os.environ.get("DM_HOST", "127.0.0.1")  # Docker sets 0.0.0.0 (publish the port to 127.0.0.1 only)
 PORT = int(os.environ.get("DM_PORT", "8765"))
+
+# Default scanner inbox (watch folder); can be changed in Settings. Docker uses /inbox.
+DEFAULT_WATCH_DIR = os.environ.get("DM_WATCH_DIR", str(Path.home() / "Scanner Inbox"))
 
 # Default AI settings (editable at runtime from the Settings dialog)
 DEFAULT_AI_MODE = os.environ.get("DM_AI_MODE", "auto")  # off | auto | always
@@ -18,7 +21,7 @@ DEFAULT_AI_MODEL = os.environ.get("DM_AI_MODEL", "claude-opus-5-5")
 
 # Local-analysis thresholds that decide when "auto" mode asks the AI for help
 MIN_TEXT_CHARS = 80          # less text than this = effectively unreadable
-MIN_OCR_CONFIDENCE = 0.60    # mean Vision OCR confidence (0..1)
+MIN_OCR_CONFIDENCE = 0.60    # mean OCR confidence (0..1)
 MIN_ANALYSIS_CONFIDENCE = 0.5  # local metadata confidence (0..1)
 
 PAGE_TEXT_MIN_CHARS = 40     # PDF page with less embedded text gets OCR'd

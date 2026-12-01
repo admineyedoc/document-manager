@@ -1,6 +1,7 @@
 """FastAPI app: REST API + static single-page front end."""
 import logging
 import mimetypes
+import os
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -217,6 +218,8 @@ def get_settings():
         "ai_model": processor.ai_model(),
         "ai_credentials": ai.credentials_available(),
         "local_ocr": ocr.AVAILABLE,
+        "ocr_engine": ocr.ENGINE_NAME,
+        "can_open_folder": _folder_opener() is not None,
         "doc_types": analyze.TYPE_LABELS,
         "queue": processor.queue_size(),
         "data_dir": str(config.DATA_DIR),
@@ -246,12 +249,28 @@ def put_settings(body: Settings):
 
 @app.post("/api/watch/open")
 def open_watch_folder():
-    """Reveal the inbox folder in Finder (local app, macOS)."""
+    """Reveal the inbox folder in the desktop file manager (Finder / xdg-open). Not available in Docker."""
     import subprocess
+    opener = _folder_opener()
+    if not opener:
+        raise HTTPException(400, "Opening folders isn't available on this system")
     _, folder = watcher.settings()
     folder.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["open", str(folder)], check=False)
+    subprocess.run([opener, str(folder)], check=False)
     return {"ok": True}
+
+
+def _folder_opener() -> str | None:
+    import shutil
+    import sys
+    if os.path.exists("/.dockerenv"):
+        return None
+    if sys.platform == "darwin":
+        return "open"
+    if sys.platform.startswith("win"):
+        return "explorer"
+    has_desktop = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return "xdg-open" if has_desktop and shutil.which("xdg-open") else None
 
 
 @app.get("/api/changes")
