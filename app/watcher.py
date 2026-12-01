@@ -23,6 +23,20 @@ STABLE_SECONDS = 4
 FAILED_DIR = "Failed"
 AS_IS_DIR = "Import as-is"   # files dropped here keep their names and skip analysis/AI
 
+# Folders never scanned or removed: hidden/system folders, Synology metadata (@eaDir) and recycle bins (#recycle)
+SYSTEM_DIR_PREFIXES = (".", "@", "#")
+SYSTEM_DIRS = {"$RECYCLE.BIN", "System Volume Information", "lost+found"}
+# Leftovers that don't stop a folder from counting as empty (OS / NAS metadata)
+JUNK_FILES = {".DS_Store", "Thumbs.db", "desktop.ini", ".localized"}
+JUNK_DIRS = {"@eaDir"}
+# Empty folders are removed only after they have been unchanged this long, so a scanner that has just
+# created a folder (and is about to write into it) isn't disturbed.
+EMPTY_DIR_GRACE = float(os.environ.get("DM_EMPTY_DIR_GRACE", "60"))
+
+
+def _is_system_dir(name: str) -> bool:
+    return name.startswith(SYSTEM_DIR_PREFIXES) or name in SYSTEM_DIRS
+
 _status = {"running": False, "imported": 0, "duplicates": 0, "last_import": None, "last_error": None}
 _seen: dict[str, tuple[tuple[int, float], float]] = {}  # path -> ((size, mtime), first time seen with that signature)
 _wake = threading.Event()
@@ -90,7 +104,7 @@ def _loop():
 def _candidates(folder: Path):
     allowed = config.PDF_EXTS | config.IMAGE_EXTS
     for root, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != FAILED_DIR]
+        dirs[:] = [d for d in dirs if not _is_system_dir(d) and d != FAILED_DIR]
         for name in files:
             if name.startswith((".", "~")) or Path(name).suffix.lower() not in allowed:
                 continue
@@ -124,6 +138,43 @@ def _scan():
     for key in list(_seen):
         if key not in present:
             del _seen[key]
+    _prune_empty_dirs(folder)
+
+
+def _is_junk(entry: Path) -> bool:
+    name = entry.name
+    if entry.is_dir():
+        return name in JUNK_DIRS
+    return name in JUNK_FILES or name.startswith("._")  # ._* = macOS AppleDouble files on SMB shares
+
+
+def _prune_empty_dirs(folder: Path):
+    """Remove subfolders left empty after their files were imported (the inbox itself, its 'Import as-is'
+    and 'Failed' folders, and system folders are kept). Unknown files are never deleted: a folder that
+    still holds anything other than OS/NAS metadata stays."""
+    keep = {folder, folder / AS_IS_DIR, folder / FAILED_DIR}
+    now = time.time()
+    for root, dirs, _files in os.walk(folder, topdown=False):
+        path = Path(root)
+        if path in keep:
+            continue
+        rel = path.relative_to(folder).parts
+        if any(_is_system_dir(part) or part == FAILED_DIR for part in rel):
+            continue
+        try:
+            entries = list(path.iterdir())
+            if any(not _is_junk(e) for e in entries):
+                continue
+            if now - path.stat().st_mtime < EMPTY_DIR_GRACE:
+                continue
+            for e in entries:
+                shutil.rmtree(e) if e.is_dir() else e.unlink()
+            path.rmdir()
+            log.info("Watch folder: removed empty folder %s", path.relative_to(folder))
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            log.debug("Watch folder: could not remove %s: %s", path, e)
 
 
 def _import(path: Path, folder: Path):

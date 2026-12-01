@@ -48,6 +48,10 @@ Don't port-forward this to the internet. For access away from home, use Synology
 
 Scans pile up safely while the container is stopped and are imported when it starts.
 
+Subfolders inside `Scans` are scanned too. Once their files are imported, empty subfolders are removed after a
+minute's delay, so a scanner that has just created a folder isn't disturbed. A folder that still contains anything else, e.g. a `.txt` file, is left
+alone. Synology's own folders (`@eaDir` thumbnails, `#recycle`) and hidden folders are never imported or removed.
+
 ## Updating
 
 The image is rebuilt on every push to `main`, after the tests pass. To update:
