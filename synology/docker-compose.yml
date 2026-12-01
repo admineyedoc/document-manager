@@ -21,6 +21,7 @@ services:
       DM_USERNAME: admin
       DM_PASSWORD: change-me-to-a-long-password   # <- REQUIRED: the app is reachable from your network
       DM_AI_MODE: auto                       # off | auto | always
+      DM_AI_MODEL: claude-opus-5-5           # or claude-sonnet-5-5 / claude-haiku-5-5 (cheapest); Settings can override
       DM_OCR_LANGS: eng+fra
       DM_WORKERS: "1"                        # NAS CPUs are modest; raise to 2 on Ryzen/Xeon models
       ANTHROPIC_API_KEY: ""                  # optional, for the AI fallback

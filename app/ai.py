@@ -64,15 +64,30 @@ class AIResultError(RuntimeError):
         self.usage = usage
 
 
+# Models that accept the server-side refusal fallback (`fallbacks: "default"`). Haiku has none.
+SERVER_FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
+
+
+def _supports_server_fallback(model: str) -> bool:
+    return any(model == m or model.endswith("." + m) for m in SERVER_FALLBACK_MODELS)
+
+
+def _price_key(model: str) -> str | None:
+    if model in config.MODEL_PRICING:
+        return model
+    # tolerate dated / platform-prefixed IDs, e.g. "anthropic.claude-opus-5-5"
+    return next((k for k in sorted(config.MODEL_PRICING, key=len, reverse=True) if k in model), None)
+
+
 def estimate_cost(model: str, input_tokens: int, output_tokens: int,
                   cache_write: int = 0, cache_read: int = 0) -> float | None:
-    price = config.MODEL_PRICING.get(model)
-    if not price:
-        # tolerate dated / platform-prefixed IDs, e.g. "anthropic.claude-opus-5-5"
-        price = next((v for k, v in sorted(config.MODEL_PRICING.items(), key=lambda kv: -len(kv[0])) if k in model), None)
-    if not price:
+    key = _price_key(model)
+    if not key:
         return None
-    pin, pout = price
+    pin, pout = config.MODEL_PRICING[key]
+    long = config.LONG_PROMPT_PRICING.get(key)
+    if long and input_tokens + cache_write + cache_read > long[0]:
+        pin, pout = long[1]  # e.g. Haiku 5.5 bills prompts over 100K tokens at a higher rate
     return (input_tokens * pin + cache_write * pin * 1.25 + cache_read * pin * 0.1 + output_tokens * pout) / 1_000_000
 
 
@@ -151,15 +166,17 @@ def analyze_document(path: Path, local_text: str, want_transcription: bool, mode
     )
     content = _content_blocks(path) + [{"type": "text", "text": instructions}]
     try:
+        extra = {}
+        if _supports_server_fallback(model):
+            # On a safety decline, let the API retry on an appropriate fallback model
+            extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         resp = client().beta.messages.create(
             model=model,
             max_tokens=16000,
             system=SYSTEM,
             messages=[{"role": "user", "content": content}],
             output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-            # On a safety decline, let the API retry on an appropriate fallback model
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
+            **extra,
         )
     except anthropic.AuthenticationError as e:
         raise AIUnavailable(f"Anthropic authentication failed: {e.message}") from e

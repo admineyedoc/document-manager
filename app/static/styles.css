@@ -239,3 +239,7 @@ label.radio span { color: var(--text); font-size: 14px; }
 .menu button:hover, .menu button:focus-visible { background: var(--accent-soft); outline: none; }
 .menu button span { color: var(--muted); font-size: 12px; }
 .badge.asis { background: var(--ok-soft); color: var(--ok); }
+
+dialog select { width: 100%; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px 8px;
+  margin-top: 3px; color: var(--text); font-size: 14px; }
+#ai-model-note { margin: 4px 0 12px; }

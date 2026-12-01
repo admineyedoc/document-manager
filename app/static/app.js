@@ -354,7 +354,13 @@ async function openSettings() {
   const s = await api("/api/settings");
   const form = $("#settings-form");
   form.querySelector(`input[name=ai_mode][value=${s.ai_mode}]`).checked = true;
+  const models = s.ai_models.some((m) => m.id === s.ai_model) ? s.ai_models
+    : [...s.ai_models, { id: s.ai_model, label: `${s.ai_model} (custom)`, price: null }];
+  form.ai_model.innerHTML = models.map((m) =>
+    `<option value="${esc(m.id)}">${esc(m.label)}${m.price ? ` · $${m.price[0]}/$${m.price[1]} per M tokens` : ""}</option>`).join("");
   form.ai_model.value = s.ai_model;
+  $("#ai-model-note").textContent = "Applies to documents processed from now on. A typical one-page document costs roughly "
+    + "2–5¢ on Opus, 1–2¢ on Sonnet and under 0.1¢ on Haiku.";
   form.watch_enabled.checked = s.watch.enabled;
   form.watch_dir.value = s.watch.folder;
   $("#watch-open").hidden = !s.can_open_folder;

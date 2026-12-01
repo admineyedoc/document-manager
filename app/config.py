@@ -110,3 +110,14 @@ MODEL_PRICING = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.00, 5.00),
 }
+# Models with a second rate card for long prompts: {model: (prompt_token_threshold, (input, output))}
+LONG_PROMPT_PRICING = {
+    "claude-haiku-5-5": (100_000, (0.50, 2.50)),
+}
+
+# Offered in the Settings model picker
+AI_MODEL_CHOICES = [
+    ("claude-opus-5-5", "Claude Opus 5.5 — best on difficult scans and handwriting"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5 — strong and about half the cost of Opus"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5 — cheapest; good for clear documents"),
+]

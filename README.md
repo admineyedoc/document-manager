@@ -110,7 +110,8 @@ renames it. *Restore as-is* puts the original name back.
 ## AI setup (optional)
 
 Credentials are picked up from `ANTHROPIC_API_KEY` or an `ant auth login` profile. Restart the app after setting them.
-Default model: `claude-opus-5-5` (change in Settings or with `DM_AI_MODEL`). Requests use server-side refusal fallbacks
+Default model: `claude-opus-5-5`. In ⚙ Settings you can choose **Sonnet 5.5** (about half the cost) or **Haiku 5.5**
+(roughly 40× cheaper than Opus, and fine for clear documents; Opus is best on poor scans and handwriting). Requests use server-side refusal fallbacks
 (`fallbacks: "default"`). Without credentials, documents that need help are flagged **Review** instead.
 
 ## AI usage counter
@@ -137,7 +138,7 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | `DM_OCR_ENGINE` | `auto` | `vision` (macOS), `tesseract`, or `none` |
 | `DM_OCR_LANGS` | `eng` | Tesseract languages, e.g. `eng+fra` |
 | `DM_AI_MODE` | `auto` | initial mode: `off`, `auto`, `always` |
-| `DM_AI_MODEL` | `claude-opus-5-5` | |
+| `DM_AI_MODEL` | `claude-opus-5-5` | initial model; `claude-sonnet-5-5` or `claude-haiku-5-5` (cheapest). Once you pick one in Settings, that choice wins |
 | `DM_WORKERS` | `2` | parallel processing threads |
 
 Thresholds (OCR DPI, confidence cut-offs) are in `app/config.py`.

@@ -249,6 +249,8 @@ def get_settings():
     return {
         "ai_mode": processor.ai_mode(),
         "ai_model": processor.ai_model(),
+        "ai_models": [{"id": m, "label": label, "price": config.MODEL_PRICING.get(m)}
+                      for m, label in config.AI_MODEL_CHOICES],
         "ai_credentials": ai.credentials_available(),
         "local_ocr": ocr.AVAILABLE,
         "ocr_engine": ocr.ENGINE_NAME,

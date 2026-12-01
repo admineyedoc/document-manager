@@ -176,7 +176,10 @@
         <label class="radio"><input type="radio" name="ai_mode" value="auto"> <span><b>Automatic</b> — only when local OCR or analysis is weak</span></label>
         <label class="radio"><input type="radio" name="ai_mode" value="always"> <span><b>Always</b> — send every document for the best metadata</span></label>
       </fieldset>
-      <label>Model<input name="ai_model"></label>
+      <label>Model
+        <select name="ai_model" id="ai-model"></select>
+      </label>
+      <div class="muted small" id="ai-model-note"></div>
       <fieldset class="watch-box">
         <legend>Scanner inbox (watch folder)</legend>
         <label class="check-row"><input type="checkbox" name="watch_enabled"> <span>Automatically import PDFs and images saved to this folder</span></label>
