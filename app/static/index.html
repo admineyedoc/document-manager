@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6fde">
+  <meta name="apple-mobile-web-app-title" content="Documents">
   <title>Document Manager</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='6' y='3' width='20' height='26' rx='3' fill='%232f6fde'/><rect x='10' y='10' width='12' height='2' fill='white'/><rect x='10' y='15' width='12' height='2' fill='white'/><rect x='10' y='20' width='8' height='2' fill='white'/></svg>">
   <link rel="stylesheet" href="styles.css">
@@ -18,14 +20,16 @@
       <input id="q" type="search" placeholder='Search everything… e.g. chase 2025, "property tax", water bill' autocomplete="off">
     </div>
     <div class="top-actions">
+      <button id="btn-camera" class="btn primary icon camera-btn" title="Scan with camera" aria-label="Scan with camera"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="split">
         <button id="btn-upload" class="btn primary split-main" title="Add and analyze documents">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 16V4m0 0l-5 5m5-5l5 5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Add documents
+          <span class="btn-label">Add documents</span>
         </button>
         <button id="btn-upload-menu" class="btn primary split-caret" aria-label="More import options" aria-haspopup="menu" aria-expanded="false">▾</button>
         <div class="menu" id="upload-menu" role="menu" hidden>
           <button role="menuitem" data-upload="analyze"><b>Add &amp; analyze…</b><span>Read, rename and file automatically</span></button>
+          <button role="menuitem" data-upload="camera"><b>Scan with camera…</b><span>Photograph pages with your phone; saved as one PDF</span></button>
           <button role="menuitem" data-upload="asis"><b>Import files as-is…</b><span>Keep names &amp; contents, no AI — for already-processed files</span></button>
           <button role="menuitem" data-upload="asis-folder"><b>Import a folder as-is…</b><span>Everything inside, including subfolders</span></button>
         </div>
@@ -35,6 +39,8 @@
       </button>
       <input id="file-input" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp,.heic,.heif" hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
+      <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+      <input id="photos-input" type="file" accept="image/*" multiple hidden>
     </div>
   </header>
 
@@ -88,6 +94,7 @@
 
     <main class="results">
       <div class="results-head">
+        <button class="btn subtle filters-toggle" id="btn-filters" aria-controls="sidebar" aria-expanded="false">Filters <span id="filter-count"></span></button>
         <div id="result-count" class="muted"></div>
         <div class="active-filters" id="active-filters"></div>
         <label class="sort">Sort
@@ -200,6 +207,24 @@
         <button value="save" class="btn primary" id="settings-save">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Camera scan -->
+  <dialog id="scan-dialog" class="scan-dialog">
+    <div class="scan-head">
+      <h2>Scan document</h2>
+      <span id="scan-count" class="muted"></span>
+    </div>
+    <div id="scan-pages" class="scan-pages"></div>
+    <div class="scan-add">
+      <button type="button" class="btn primary" id="scan-take"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg> <span id="scan-take-label">Take photo</span></button>
+      <button type="button" class="btn subtle" id="scan-photos">Choose from photos</button>
+    </div>
+    <p class="muted small">Lay each page flat in good light and fill the frame. Every photo becomes one page of the same PDF.</p>
+    <div class="form-actions end">
+      <button type="button" class="btn subtle" id="scan-cancel">Cancel</button>
+      <button type="button" class="btn primary" id="scan-save" disabled>Save document</button>
+    </div>
   </dialog>
 
   <div class="drop-overlay" id="drop-overlay" hidden>

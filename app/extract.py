@@ -136,3 +136,27 @@ def straighten_image(path: Path, angle: int):
         img.convert("RGB").save(path, quality=92)
     else:
         img.save(path)
+
+
+def images_to_pdf(paths: list[Path], out: Path, page_width_pt: float = 612.0):
+    """Combine photos/scans into one PDF, one image per page (letter width, height follows the photo).
+    Photos are upright (EXIF), capped at 3000px and stored as JPEG to keep the file small."""
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
+    doc = pymupdf.open()
+    try:
+        for p in paths:
+            with Image.open(p) as im:
+                img = ImageOps.exif_transpose(im).convert("RGB")
+            img.thumbnail((3000, 3000))
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=85, optimize=True)
+            w, h = img.size
+            page = doc.new_page(width=page_width_pt, height=page_width_pt * h / w)
+            page.insert_image(page.rect, stream=buf.getvalue())
+        doc.save(out, garbage=3, deflate=True)
+    finally:
+        doc.close()

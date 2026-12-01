@@ -135,6 +135,7 @@ function renderActiveFilters() {
   if (state.min_amount || state.max_amount) add("amounts", `$${state.min_amount || "0"} – $${state.max_amount || "∞"}`);
   if (state.review) add("review", "Needs review");
   $("#active-filters").innerHTML = f.join("");
+  $("#filter-count").textContent = f.length ? `(${f.length})` : "";
 }
 
 // ------------------------------------------------------------------ facets
@@ -231,6 +232,105 @@ async function uploadFiles(files, mode = "analyze") {
   state.sort = state.q ? state.sort : "added_desc";
   $("#sort").value = state.sort;
   await refresh();
+}
+
+// ------------------------------------------------------------------ camera scan (phones)
+const scan = { pages: [] };  // [{ file, url }]
+const isTouch = () => matchMedia("(pointer: coarse)").matches;
+
+function openScan(takePhotoNow) {
+  const dlg = $("#scan-dialog");
+  if (!dlg.open) dlg.showModal();
+  renderScan();
+  if (takePhotoNow) $("#camera-input").click();  // must run inside the tap that opened the sheet
+}
+
+function renderScan() {
+  const n = scan.pages.length;
+  $("#scan-count").textContent = n ? `${n} page${n > 1 ? "s" : ""}` : "";
+  $("#scan-take-label").textContent = n ? "Add page" : "Take photo";
+  $("#scan-save").disabled = !n;
+  $("#scan-pages").innerHTML = n ? scan.pages.map((p, i) => `
+    <figure class="scan-page">
+      <img src="${p.url}" alt="Page ${i + 1}">
+      <figcaption>${i + 1}</figcaption>
+      <button type="button" class="scan-x" data-remove="${i}" aria-label="Remove page ${i + 1}">✕</button>
+      ${i > 0 ? `<button type="button" class="scan-left" data-left="${i}" aria-label="Move page ${i + 1} earlier">◀</button>` : ""}
+    </figure>`).join("")
+    : `<div class="scan-empty">No pages yet</div>`;
+}
+
+function addScanPages(files) {
+  for (const f of files) if (f.type.startsWith("image/") || /\.(heic|heif)$/i.test(f.name)) scan.pages.push({ file: f, url: URL.createObjectURL(f) });
+  renderScan();
+}
+
+function clearScan() {
+  scan.pages.forEach((p) => URL.revokeObjectURL(p.url));
+  scan.pages = [];
+}
+
+async function shrinkPhoto(file, max = 2400, quality = 0.85) {
+  // Phone photos are 3–8 MB; ~2400px JPEG keeps OCR quality and uploads fast. Falls back to the original.
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", quality));
+    return blob ? new File([blob], "page.jpg", { type: "image/jpeg" }) : file;
+  } catch { return file; }
+}
+
+async function saveScan() {
+  const btn = $("#scan-save");
+  btn.disabled = true;
+  btn.textContent = "Saving…";
+  try {
+    const fd = new FormData();
+    for (const p of scan.pages) {
+      const f = await shrinkPhoto(p.file);
+      fd.append("files", f, f.name === "page.jpg" ? "page.jpg" : p.file.name);
+    }
+    const r = (await api("/api/upload?combine=true", { method: "POST", body: fd })).results[0];
+    if (r.error) throw new Error(r.error);
+    $("#scan-dialog").close();
+    clearScan();
+    toast(r.duplicate ? "That scan is already in the library" : `Saved ${r.pages}-page scan. Reading it now…`);
+    state.sort = state.q ? state.sort : "added_desc";
+    $("#sort").value = state.sort;
+    await refresh();
+  } catch (e) {
+    toast("Couldn't save the scan: " + esc(e.message), { error: true, ttl: 8000 });
+  } finally {
+    btn.textContent = "Save document";
+    btn.disabled = !scan.pages.length;
+  }
+}
+
+function initScan() {
+  $("#btn-camera").addEventListener("click", () => openScan(true));
+  $("#scan-take").addEventListener("click", () => $("#camera-input").click());
+  $("#scan-photos").addEventListener("click", () => $("#photos-input").click());
+  $("#camera-input").addEventListener("change", (e) => { addScanPages(e.target.files); e.target.value = ""; });
+  $("#photos-input").addEventListener("change", (e) => { addScanPages(e.target.files); e.target.value = ""; });
+  $("#scan-pages").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-remove]"), left = e.target.closest("[data-left]");
+    if (rm) { const [p] = scan.pages.splice(+rm.dataset.remove, 1); URL.revokeObjectURL(p.url); }
+    else if (left) { const i = +left.dataset.left; [scan.pages[i - 1], scan.pages[i]] = [scan.pages[i], scan.pages[i - 1]]; }
+    else return;
+    renderScan();
+  });
+  $("#scan-save").addEventListener("click", saveScan);
+  $("#scan-cancel").addEventListener("click", () => {
+    if (scan.pages.length && !confirm(`Discard ${scan.pages.length} scanned page${scan.pages.length > 1 ? "s" : ""}?`)) return;
+    clearScan();
+    $("#scan-dialog").close();
+    if (location.hash === "#scan") history.replaceState(null, "", location.pathname);
+  });
+  $("#scan-dialog").addEventListener("cancel", (e) => { if (scan.pages.length) e.preventDefault(); });  // Esc won't lose pages
 }
 
 // ------------------------------------------------------------------ detail drawer
@@ -463,11 +563,17 @@ function init() {
     if (!b) return;
     setMenu(false);
     if (b.dataset.upload === "asis-folder") return $("#folder-input").click();
+    if (b.dataset.upload === "camera") return openScan(isTouch());
     pickMode = b.dataset.upload;
     $("#file-input").click();
   });
   $("#file-input").addEventListener("change", (e) => { uploadFiles(e.target.files, pickMode); e.target.value = ""; });
   $("#folder-input").addEventListener("change", (e) => { uploadFiles(e.target.files, "asis"); e.target.value = ""; });
+  initScan();
+  $("#btn-filters").addEventListener("click", () => {
+    const open = $("#sidebar").classList.toggle("open");
+    $("#btn-filters").setAttribute("aria-expanded", String(open));
+  });
   let dragDepth = 0;
   window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; $("#drop-overlay").hidden = false; } });
   window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("#drop-overlay").hidden = true; } });
@@ -502,4 +608,5 @@ function clearFilters() {
   await refresh();
   const m = location.hash.match(/^#doc=(\d+)$/);
   if (m) openDoc(+m[1]);
+  if (location.hash === "#scan") openScan(false);
 })();

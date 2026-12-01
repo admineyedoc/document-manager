@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, config, db, ocr, processor, watcher
+from . import ai, analyze, config, db, extract, ocr, processor, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -82,7 +82,11 @@ def _doc_or_404(doc_id: int, with_content=False) -> dict:
 # ----------------------------------------------------------------------------- upload
 
 @app.post("/api/upload")
-async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze", pattern="^(analyze|asis)$")):
+async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze", pattern="^(analyze|asis)$"),
+                 combine: bool = False):
+    """Upload files. combine=true joins the uploaded images (e.g. phone camera pages) into one PDF document."""
+    if combine:
+        return {"results": [await _upload_combined(files, mode)]}
     results = []
     allowed = config.PDF_EXTS | config.IMAGE_EXTS
     for f in files:
@@ -102,6 +106,33 @@ async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze
             Path(tmp.name).unlink(missing_ok=True)
             results.append({"file": name, "error": str(e)})
     return {"results": results}
+
+
+async def _upload_combined(files: list[UploadFile], mode: str) -> dict:
+    from datetime import datetime
+    name = f"Camera scan {datetime.now():%Y-%m-%d %H%M%S}.pdf"
+    temps: list[Path] = []
+    try:
+        for f in files:
+            ext = Path(f.filename or "").suffix.lower()
+            if ext not in config.IMAGE_EXTS:
+                return {"file": name, "error": f"Only images can be combined ('{f.filename}' isn't one)"}
+            with tempfile.NamedTemporaryFile(delete=False, dir=config.INCOMING_DIR, suffix=ext) as tmp:
+                while chunk := await f.read(1 << 20):
+                    tmp.write(chunk)
+            temps.append(Path(tmp.name))
+        if not temps:
+            return {"file": name, "error": "No pages"}
+        pdf = config.INCOMING_DIR / f"combined-{os.getpid()}-{temps[0].stem}.pdf"
+        extract.images_to_pdf(temps, pdf)
+        doc, dup = processor.ingest(pdf, name, mode)
+        return {"file": name, "id": doc["id"], "duplicate": dup, "pages": len(temps), "document": doc}
+    except Exception as e:
+        log.exception("Combining %d camera pages failed", len(temps))
+        return {"file": name, "error": str(e)}
+    finally:
+        for t in temps:
+            t.unlink(missing_ok=True)
 
 
 # ----------------------------------------------------------------------------- search & read

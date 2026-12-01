@@ -100,6 +100,19 @@ zone, or put them in `Scanner Inbox/Import as-is/`. These imports:
 These documents get an **As-is** badge. In the detail view, *Re-analyze* turns one into a normal document and
 renames it. *Restore as-is* puts the original name back.
 
+## Scanning with a phone camera
+
+Open the app in your phone's browser and tap the **camera** button. You can also use **Add documents ▾ → Scan with camera…**.
+1. **Take a photo of each page.** You can also add pictures from the phone's photo library, then reorder or remove pages.
+2. **Tap Save document.** The pages become **one PDF**, which is read, straightened, renamed and filed like any other document.
+
+Photos are shrunk to about 2400px on the phone before uploading, which keeps it fast without hurting OCR.
+To jump straight to the camera, bookmark or add **`http://<server>:8765/#scan`** to your Home Screen.
+
+Your phone has to reach the server over the network. On a NAS or Docker server that's normal. If you run the app on
+a Mac, it only accepts connections from that Mac. To use it from your phone, start it with
+`DM_HOST=0.0.0.0 DM_PASSWORD=<password> ./run.sh`.
+
 ## Searching
 
 - Full-text search (SQLite FTS5, stemmed) over title, sender, type, tags, summary, notes, the full document
