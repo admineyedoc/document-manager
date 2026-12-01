@@ -66,7 +66,12 @@ skip OCR and are nearly instant.
 
 ## Troubleshooting
 
-- **"Permission denied" in the container log:** the `user:` IDs don't match the owner of the data or Scans folders. Run `id` again,
-  or give that user read/write permission on both shared folders.
+- **The container stops right after starting, or the log says "Cannot write to /data":** the `user:` IDs can't write to the
+  data folder. A frequent cause is the **group**: Synology folders are often owned by `administrators` (gid 101) rather than
+  `users` (gid 100). The log shows the folder's owner and group and suggests the exact `user:` line. Check yourself with
+  `ls -lnd /volume1/docker/document-manager/data`, which shows the owner and group numbers. Alternatively, give your user Read/Write
+  on the shared folder.
+- **"Cannot write to /inbox" warning:** same fix for the Scans folder. The library keeps working meanwhile; only automatic
+  imports stop.
 - **Nothing gets imported:** in ⚙ Settings, check that the scanner inbox shows `/inbox`. That's the path inside the container.
 - **Logs:** Container Manager → Container → document-manager → Log.

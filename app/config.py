@@ -37,8 +37,61 @@ WORKERS = int(os.environ.get("DM_WORKERS", "2"))
 PDF_EXTS = {".pdf"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp", ".heic", ".heif"}
 
-for d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR):
-    d.mkdir(parents=True, exist_ok=True)
+
+
+def write_problem(folder: Path, what: str) -> str | None:
+    """None if `folder` exists (or can be created) and is writable; otherwise a plain-English diagnosis
+    naming the user/group IDs involved — the usual cause on a NAS is a `user:` uid:gid mismatch."""
+    import stat
+    import tempfile
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, prefix=".dm-write-test-"):
+            pass
+        return None
+    except OSError as e:
+        reason = e.strerror or str(e)
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    gid = os.getgid() if hasattr(os, "getgid") else None
+    target = folder if folder.exists() else next((p for p in folder.parents if p.exists()), folder)
+    lines = [f"Cannot write to {folder} ({what}): {reason}."]
+    try:
+        st = target.stat()
+    except OSError:
+        st = None
+    if st is not None:
+        lines.append(f"  {target} is owned by uid {st.st_uid}, gid {st.st_gid}, permissions {stat.filemode(st.st_mode)}.")
+    if uid is not None:
+        lines.append(f"  This app is running as uid {uid}, gid {gid}.")
+    suggestion = None
+    if st is not None and uid is not None:
+        if uid != st.st_uid and st.st_mode & stat.S_IWUSR:
+            suggestion = f"{st.st_uid}:{st.st_gid}"          # the folder's owner can write
+        elif gid != st.st_gid and st.st_mode & stat.S_IWGRP:
+            suggestion = f"{uid}:{st.st_gid}"                # its group can write
+    if suggestion:
+        lines.append(f'  Docker / Synology fix: set   user: "{suggestion}"   in the compose file,')
+        lines.append("  or give this user Read/Write on the shared folder (Synology: Control Panel > Shared Folder > Permissions).")
+    else:
+        lines.append("  Fix: give this user Read/Write on the folder (Synology: Control Panel > Shared Folder > Permissions;")
+        lines.append("  elsewhere: chown/chmod it).")
+    return "\n".join(lines)
+
+
+def ensure_dirs():
+    """Create the library folders; raise SystemExit with a clear message if they aren't writable."""
+    problem = write_problem(DATA_DIR, "the library / DM_DATA_DIR")
+    if problem:
+        raise SystemExit("\n" + problem + "\n")
+    for d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+try:  # best effort at import; ensure_dirs() at startup reports problems properly
+    for _d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR):
+        _d.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass
 
 # USD per million tokens (input, output) — used for the usage counter's cost estimate.
 # Cache writes bill at 1.25x input, cache reads at 0.1x input.

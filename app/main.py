@@ -26,6 +26,10 @@ async def lifespan(_app):
     if config.HOST not in ("127.0.0.1", "localhost", "::1") and not config.AUTH_PASSWORD:
         log.warning("Listening on %s without a password. Set DM_PASSWORD unless access is restricted "
                     "another way (e.g. Docker publishing the port on 127.0.0.1 only).", config.HOST)
+    config.ensure_dirs()
+    enabled, inbox = watcher.settings_before_db()
+    if enabled and (problem := config.write_problem(inbox, "the scanner inbox / DM_WATCH_DIR")):
+        log.warning("%s\n  The library still works; only automatic imports from the inbox are affected.", problem)
     db.init()
     processor.resume_pending()
     watcher.start()
@@ -313,6 +317,7 @@ app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
 
 def run():
     import uvicorn
+    config.ensure_dirs()  # fail fast with a readable message before the server starts
     uvicorn.run("app.main:app", host=config.HOST, port=config.PORT, log_level="info")
 
 

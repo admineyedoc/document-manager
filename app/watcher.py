@@ -63,14 +63,26 @@ def start():
     t.start()
 
 
+def settings_before_db() -> tuple[bool, Path]:
+    """Watch settings before the database is ready (startup checks): env/default folder."""
+    try:
+        return settings()
+    except Exception:
+        return True, DEFAULT_DIR
+
+
 def _loop():
     _status["running"] = True
     while True:
         try:
             _scan()
         except Exception as e:
-            _status["last_error"] = str(e)
-            log.exception("Watch folder scan failed")
+            msg = str(e)
+            if msg != _status["last_error"]:  # log each distinct problem once, not every few seconds
+                _, folder = settings()
+                detail = config.write_problem(folder, "the scanner inbox") if isinstance(e, PermissionError) else None
+                log.error("Watch folder scan failed: %s%s", msg, ("\n" + detail) if detail else "")
+            _status["last_error"] = msg
         _wake.wait(POLL_SECONDS)
         _wake.clear()
 
