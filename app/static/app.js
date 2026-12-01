@@ -109,7 +109,7 @@ function docCard(d) {
   const snippet = d.snippet ? d.snippet.replace(/<(?!\/?mark>)/g, "&lt;") : esc(d.summary || "");
   return `<article class="doc" data-id="${d.id}">
     ${thumb}
-    <div>
+    <div class="doc-main">
       <div class="doc-title">${title}</div>
       <div class="doc-sub">
         ${busy ? "<span>Analyzing…</span>" : `<span>${esc(typeLabel)}</span>${d.correspondent ? `<span>${esc(d.correspondent)}</span>` : ""}<span>${fmtDate(d.doc_date)}</span>${d.pages ? `<span>${d.pages} page${d.pages > 1 ? "s" : ""}</span>` : ""}`}
@@ -463,7 +463,6 @@ async function openSettings() {
     + "2–5¢ on Opus, 1–2¢ on Sonnet and under 0.1¢ on Haiku.";
   form.watch_enabled.checked = s.watch.enabled;
   form.watch_dir.value = s.watch.folder;
-  $("#watch-open").hidden = !s.can_open_folder;
   const w = s.watch, li = w.last_import;
   $("#watch-status").innerHTML = [
     w.enabled ? (w.exists ? '<span class="ok">✓ Watching</span>' : '<span class="bad">⚠ Folder missing</span>') : "Off",
@@ -495,7 +494,28 @@ async function saveSettings(e) {
 // ------------------------------------------------------------------ wiring
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
+// Row size of the document list, smallest first. Remembered in this browser.
+const DENSITIES = ["list", "compact", "normal", "large"];
+
+function setDensity(d) {
+  if (!DENSITIES.includes(d)) d = "normal";
+  $("#list").dataset.density = d;
+  $("#density-less").disabled = d === DENSITIES[0];
+  $("#density-more").disabled = d === DENSITIES[DENSITIES.length - 1];
+  try { localStorage.setItem("dm-density", d); } catch (e) { /* private mode */ }
+}
+
+function stepDensity(step) {
+  const i = DENSITIES.indexOf($("#list").dataset.density) + step;
+  setDensity(DENSITIES[Math.max(0, Math.min(DENSITIES.length - 1, i))]);
+}
+
 function init() {
+  let saved = null;
+  try { saved = localStorage.getItem("dm-density"); } catch (e) { /* private mode */ }
+  setDensity(saved);
+  $("#density-less").addEventListener("click", () => stepDensity(-1));
+  $("#density-more").addEventListener("click", () => stepDensity(1));
   $("#q").addEventListener("input", debounce((e) => {
     state.q = e.target.value.trim();
     if (state.q && state.sort !== "relevance") { state.sort = "relevance"; $("#sort").value = "relevance"; }
@@ -589,7 +609,6 @@ function init() {
   });
 
   $("#btn-settings").addEventListener("click", openSettings);
-  $("#watch-open").addEventListener("click", () => api("/api/watch/open", { method: "POST" }).catch(() => {}));
   $("#stats").addEventListener("click", (e) => { if (e.target.closest("#usage-card")) openSettings(); });
   $("#settings-form").addEventListener("submit", saveSettings);
 }

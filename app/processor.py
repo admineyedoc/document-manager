@@ -59,20 +59,13 @@ def ingest(tmp_path: Path, original_name: str, mode: str | None = None) -> tuple
 
 
 def _convert_heic(path: Path) -> Path:
-    """HEIC/HEIF (iPhone photos) -> JPEG. Uses pillow-heif on any OS; falls back to macOS `sips`."""
+    """HEIC/HEIF (iPhone photos) -> JPEG via pillow-heif."""
+    from PIL import Image, ImageOps
+    import pillow_heif
+    pillow_heif.register_heif_opener()
     out = path.with_suffix(".jpg")
-    try:
-        from PIL import Image, ImageOps
-        import pillow_heif
-        pillow_heif.register_heif_opener()
-        with Image.open(path) as im:
-            ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=92)
-    except ImportError:
-        import subprocess
-        if not shutil.which("sips"):
-            raise RuntimeError("HEIC support needs the pillow-heif package")
-        subprocess.run(["sips", "-s", "format", "jpeg", str(path), "--out", str(out)],
-                       check=True, capture_output=True)
+    with Image.open(path) as im:
+        ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=92)
     path.unlink(missing_ok=True)
     return out
 

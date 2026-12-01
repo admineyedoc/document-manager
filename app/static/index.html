@@ -97,6 +97,10 @@
         <button class="btn subtle filters-toggle" id="btn-filters" aria-controls="sidebar" aria-expanded="false">Filters <span id="filter-count"></span></button>
         <div id="result-count" class="muted"></div>
         <div class="active-filters" id="active-filters"></div>
+        <div class="density" role="group" aria-label="Row size">
+          <button type="button" class="btn subtle" id="density-less" title="Smaller rows: fit more on the page" aria-label="Smaller rows">−</button>
+          <button type="button" class="btn subtle" id="density-more" title="Larger rows" aria-label="Larger rows">+</button>
+        </div>
         <label class="sort">Sort
           <select id="sort">
             <option value="relevance">Relevance</option>
@@ -108,13 +112,13 @@
           </select>
         </label>
       </div>
-      <div id="list" class="doc-list"></div>
+      <div id="list" class="doc-list" data-density="normal"></div>
       <div class="pager"><button class="btn subtle" id="btn-more" hidden>Load more</button></div>
       <div id="empty" class="empty" hidden>
         <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true"><path d="M6 2h9l5 5v15a0 0 0 010 0H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
         <h2>No documents yet</h2>
         <p>Drop PDFs or photos of documents anywhere on this page, or use <b>Add documents</b>.<br>
-          They're read on this Mac, renamed by their contents and filed by year.</p>
+          They're read on your server, renamed by their contents and filed by year.</p>
       </div>
     </main>
   </div>
@@ -192,7 +196,6 @@
         <label class="check-row"><input type="checkbox" name="watch_enabled"> <span>Automatically import PDFs and images saved to this folder</span></label>
         <div class="watch-path">
           <input name="watch_dir" spellcheck="false" aria-label="Watch folder path">
-          <button type="button" class="btn subtle" id="watch-open">Show folder</button>
         </div>
         <div id="watch-status" class="muted small"></div>
         <div class="muted small">Point your ScanSnap Home profile's <b>Save to</b> folder here. Imported files are removed from the folder; failures go to its <i>Failed</i> subfolder. Files placed in its <i>Import as-is</i> subfolder keep their names and skip analysis and AI.</div>

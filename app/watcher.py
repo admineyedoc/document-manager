@@ -17,7 +17,7 @@ from . import config, db, processor
 
 log = logging.getLogger(__name__)
 
-DEFAULT_DIR = Path(config.DEFAULT_WATCH_DIR).expanduser()  # ~/Scanner Inbox: outside ~/Documents, so no macOS privacy prompt
+DEFAULT_DIR = Path(config.DEFAULT_WATCH_DIR).expanduser()
 POLL_SECONDS = 3
 STABLE_SECONDS = 4
 FAILED_DIR = "Failed"
@@ -59,7 +59,7 @@ def status() -> dict:
 def validate_folder(path: str) -> Path:
     folder = Path(path).expanduser()
     if not folder.is_absolute():
-        raise ValueError("Watch folder must be an absolute path (e.g. ~/Scanner Inbox)")
+        raise ValueError("Watch folder must be an absolute path (e.g. /inbox)")
     data = config.DATA_DIR.resolve()
     f = folder.resolve()
     if f == data or data in f.parents or f in data.parents:

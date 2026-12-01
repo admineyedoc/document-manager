@@ -37,7 +37,27 @@ The login uses HTTP Basic auth, so it needs HTTPS. Otherwise the password crosse
 3. **Close the plain-HTTP port (optional).** Once HTTPS works, change the compose `ports:` line to `"127.0.0.1:8765:8765"`.
    The app is then only reachable through the proxy.
 
-Don't port-forward this to the internet. For access away from home, use Synology's **Tailscale** package or a VPN.
+Don't port-forward this to the internet. For access away from home, use Tailscale (next section).
+
+## Access away from home (Tailscale)
+
+QuickConnect can't be used: it only relays DSM and Synology's own apps, not containers. Tailscale is a private,
+encrypted network between your own devices. It's free for personal use and needs no router changes.
+
+1. **On the NAS:** install **Tailscale** from Package Center, open it, and sign in. Choose an account you'll also use on your phone.
+2. **On your phone and laptop:** install the Tailscale app and sign in with the same account.
+3. **Open the app:** use `http://<nas-name>:8765`. The NAS name is shown in the Tailscale app or at
+   [login.tailscale.com/admin/machines](https://login.tailscale.com/admin/machines). The NAS's `100.x.y.z` Tailscale address works too.
+   Add it to your phone's Home Screen; `http://<nas-name>:8765/#scan` opens the camera directly.
+
+Notes:
+- **The address works at home too,** as long as Tailscale is on, so one bookmark covers both.
+- **Plain `http://` is fine here:** Tailscale encrypts the connection end to end, password included. Keep `DM_PASSWORD` set anyway.
+- **Keep port 8765 published on the network:** the compose `ports:` line must stay `"8765:8765"`. If you changed it to
+  `"127.0.0.1:8765:8765"` (step 3 of HTTPS), Tailscale can't reach the app. Change it back, or reach the app at home
+  through the reverse proxy and on Tailscale through `:8765`.
+- **Turn off key expiry for the NAS:** in the Tailscale admin console, choose the NAS → **Disable key expiry**. Otherwise it
+  drops off your network every few months until you sign in again.
 
 ## 4. Point the scanner at the inbox
 

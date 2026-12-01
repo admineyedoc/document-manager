@@ -1,14 +1,10 @@
-"""Local OCR with a pluggable engine — everything runs on this machine, no network.
+"""Local OCR with Tesseract — everything runs on this machine, no network.
 
-  * Apple Vision (macOS, via pyobjc) — best quality, used automatically on a Mac.
-  * Tesseract (Linux / Docker / Windows) — needs the `tesseract` binary and language packs.
-
-Choose with DM_OCR_ENGINE=auto|vision|tesseract|none (default auto) and DM_OCR_LANGS for Tesseract
-(e.g. "eng+fra"). If no engine is available, AVAILABLE is False and scanned documents rely on the AI fallback.
+Needs the `tesseract` binary and language packs (both are in the Docker image). DM_OCR_LANGS picks the
+languages (e.g. "eng+fra"); DM_OCR_ENGINE=none turns OCR off. If Tesseract isn't available, AVAILABLE is
+False and scanned documents rely on the AI fallback.
 """
-import io
 import logging
-import math
 import os
 import shutil
 
@@ -17,14 +13,6 @@ from PIL import Image
 log = logging.getLogger(__name__)
 
 OCR_LANGS = os.environ.get("DM_OCR_LANGS", "eng")
-
-try:
-    import objc
-    import Vision
-    from Foundation import NSData
-    _HAS_VISION = True
-except Exception:
-    _HAS_VISION = False
 
 try:
     import pytesseract
@@ -39,8 +27,6 @@ def _pick_engine() -> str | None:
     want = os.environ.get("DM_OCR_ENGINE", "auto").lower()
     if want == "none":
         return None
-    if want in ("vision", "auto") and _HAS_VISION:
-        return "vision"
     if want in ("tesseract", "auto") and _HAS_TESSERACT:
         return "tesseract"
     if want not in ("auto",):
@@ -50,7 +36,7 @@ def _pick_engine() -> str | None:
 
 ENGINE = _pick_engine()
 AVAILABLE = ENGINE is not None
-ENGINE_NAME = {"vision": "Apple Vision", "tesseract": f"Tesseract ({OCR_LANGS})"}.get(ENGINE)
+ENGINE_NAME = f"Tesseract ({OCR_LANGS})" if ENGINE else None
 
 
 # ----------------------------------------------------------------------------- shared layout
@@ -72,57 +58,6 @@ def _layout(items) -> str:
 def _mean_conf(items) -> float:
     total = sum(len(i[3]) for i in items) or 1
     return sum(i[4] * len(i[3]) for i in items) / total
-
-
-# ----------------------------------------------------------------------------- Apple Vision
-
-def _vision_recognize(img: Image.Image):
-    """Returns (items, mean_conf, correction). correction = CCW degrees (PIL) that make the text upright,
-    voted from each recognized line's corner points."""
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    png = buf.getvalue()
-    W, H = img.size
-    with objc.autorelease_pool():
-        data = NSData.dataWithBytes_length_(png, len(png))
-        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
-        req = Vision.VNRecognizeTextRequest.alloc().init()
-        req.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
-        req.setUsesLanguageCorrection_(True)
-        try:
-            req.setAutomaticallyDetectsLanguage_(True)
-        except Exception:
-            pass
-        ok, err = handler.performRequests_error_([req], None)
-        if not ok:
-            raise RuntimeError(f"Vision OCR failed: {err}")
-        items, votes = [], {0: 0, 90: 0, 180: 0, 270: 0}
-        for obs in req.results() or []:
-            cands = obs.topCandidates_(1)
-            if not cands:
-                continue
-            cand = cands[0]
-            text = str(cand.string())
-            bb = obs.boundingBox()  # normalized, origin bottom-left
-            top = 1.0 - (bb.origin.y + bb.size.height)
-            items.append((top, bb.origin.x, bb.size.height, text, float(cand.confidence())))
-            tl, tr = obs.topLeft(), obs.topRight()
-            ang = math.degrees(math.atan2((tr.y - tl.y) * H, (tr.x - tl.x) * W))
-            text_rot = int(round(ang / 90.0)) * 90 % 360
-            votes[(360 - text_rot) % 360] += len(text)
-    if not items:
-        return [], 0.0, 0
-    correction = max(votes, key=votes.get)
-    if votes[correction] < 0.6 * sum(len(i[3]) for i in items):
-        correction = 0
-    return items, _mean_conf(items), correction
-
-
-def _vision(img: Image.Image) -> tuple[str, float, int]:
-    items, conf, correction = _vision_recognize(img)
-    if correction:
-        items, conf, _ = _vision_recognize(img.rotate(correction, expand=True))  # re-read upright
-    return _layout(items), conf, correction
 
 
 # ----------------------------------------------------------------------------- Tesseract
@@ -186,7 +121,7 @@ def ocr_image_oriented(img: Image.Image) -> tuple[str, float, int]:
         return "", 0.0, 0
     if img.mode not in ("RGB", "L"):
         img = img.convert("RGB")
-    text, conf, correction = (_vision if ENGINE == "vision" else _tesseract)(img)
+    text, conf, correction = _tesseract(img)
     if correction:
         log.info("OCR (%s): page was rotated; corrected by %d°", ENGINE, correction)
     return text, conf, correction

@@ -6,6 +6,3 @@ pymupdf==2.2
 pytesseract==0.3.13
 python-multipart==0.0.34
 uvicorn==0.55.0
-# Apple Vision OCR (macOS only); Linux/Docker use Tesseract instead
-pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
-pyobjc-framework-Vision==13.1; sys_platform == "darwin"
