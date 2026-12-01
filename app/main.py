@@ -1,0 +1,272 @@
+"""FastAPI app: REST API + static single-page front end."""
+import logging
+import mimetypes
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import ai, analyze, config, db, ocr, processor, watcher
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("document-manager")
+STATIC = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    db.init()
+    processor.resume_pending()
+    watcher.start()
+    yield
+
+
+app = FastAPI(title="Document Manager", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def no_stale_ui(request, call_next):
+    """Make browsers revalidate the UI files (cheap 304s via ETag) so updates show up without a hard refresh."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+def _doc_or_404(doc_id: int, with_content=False) -> dict:
+    doc = db.get_document(doc_id, with_content=with_content)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    return doc
+
+
+# ----------------------------------------------------------------------------- upload
+
+@app.post("/api/upload")
+async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze", pattern="^(analyze|asis)$")):
+    results = []
+    allowed = config.PDF_EXTS | config.IMAGE_EXTS
+    for f in files:
+        name = Path(f.filename or "upload").name
+        ext = Path(name).suffix.lower()
+        if ext not in allowed:
+            results.append({"file": name, "error": f"Unsupported file type '{ext}'"})
+            continue
+        with tempfile.NamedTemporaryFile(delete=False, dir=config.INCOMING_DIR, suffix=ext) as tmp:
+            while chunk := await f.read(1 << 20):
+                tmp.write(chunk)
+        try:
+            doc, dup = processor.ingest(Path(tmp.name), name, mode)
+            results.append({"file": name, "id": doc["id"], "duplicate": dup, "document": doc})
+        except Exception as e:
+            log.exception("Ingest failed for %s", name)
+            Path(tmp.name).unlink(missing_ok=True)
+            results.append({"file": name, "error": str(e)})
+    return {"results": results}
+
+
+# ----------------------------------------------------------------------------- search & read
+
+@app.get("/api/documents")
+def list_documents(
+    q: Optional[str] = None, type: Optional[str] = None, correspondent: Optional[str] = None,
+    tag: Optional[str] = None, year: Optional[str] = None,
+    date_from: Optional[str] = None, date_to: Optional[str] = None,
+    min_amount: Optional[float] = None, max_amount: Optional[float] = None,
+    status: Optional[str] = None, review: bool = False,
+    sort: str = Query("relevance"), limit: int = Query(50, le=500), offset: int = 0,
+):
+    if year:
+        date_from, date_to = f"{year}-01-01", f"{year}-12-31"
+    if sort == "relevance" and not q:
+        sort = "date_desc"
+    return db.search(q=q, doc_type=type, correspondent=correspondent, tag=tag, date_from=date_from,
+                     date_to=date_to, min_amount=min_amount, max_amount=max_amount, status=status,
+                     needs_review=review, sort=sort, limit=limit, offset=offset)
+
+
+@app.get("/api/documents/{doc_id}")
+def get_document(doc_id: int):
+    doc = _doc_or_404(doc_id, with_content=True)
+    doc["ai_usage"] = db.ai_usage_for_document(doc_id)
+    return doc
+
+
+@app.get("/api/documents/{doc_id}/file")
+def get_file(doc_id: int, download: bool = False):
+    doc = _doc_or_404(doc_id)
+    path = processor.abs_path(doc)
+    if not path.exists():
+        raise HTTPException(404, "File missing on disk")
+    media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(path, media_type=media, filename=doc["stored_name"],
+                        content_disposition_type="attachment" if download else "inline")
+
+
+@app.get("/api/documents/{doc_id}/thumb")
+def get_thumb(doc_id: int):
+    p = processor.thumb_path(doc_id)
+    if not p.exists():
+        raise HTTPException(404, "No thumbnail")
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/facets")
+def facets():
+    return db.facets() | {"ai_usage": db.ai_usage_summary()}
+
+
+@app.get("/api/usage")
+def usage():
+    return db.ai_usage_summary()
+
+
+# ----------------------------------------------------------------------------- edit
+
+class DocUpdate(BaseModel):
+    title: Optional[str] = None
+    doc_type: Optional[str] = None
+    correspondent: Optional[str] = None
+    doc_date: Optional[str] = None
+    amount: Optional[float] = None
+    account: Optional[str] = None
+    tags: Optional[str] = None
+    summary: Optional[str] = None
+    notes: Optional[str] = None
+    filename: Optional[str] = None       # explicit filename override
+    auto_rename: bool = True             # re-derive filename from metadata
+    clear_amount: bool = False
+
+
+@app.patch("/api/documents/{doc_id}")
+def update_document(doc_id: int, body: DocUpdate):
+    doc = _doc_or_404(doc_id)
+    if doc["status"] in ("queued", "processing"):
+        raise HTTPException(409, "Document is still being processed")
+    data = body.model_dump(exclude_unset=True)
+    filename = data.pop("filename", None)
+    auto_rename = data.pop("auto_rename", True)
+    if data.pop("clear_amount", False):
+        data["amount"] = None
+    if "doc_type" in data and data["doc_type"] not in analyze.TYPE_LABELS:
+        raise HTTPException(400, f"Unknown type. Valid: {', '.join(analyze.TYPE_LABELS)}")
+    if data.get("doc_date"):
+        import datetime
+        try:
+            datetime.date.fromisoformat(data["doc_date"])
+        except ValueError:
+            raise HTTPException(400, "doc_date must be YYYY-MM-DD")
+    for k in ("correspondent", "doc_date", "account", "title"):
+        if k in data and isinstance(data[k], str):
+            data[k] = data[k].strip() or None
+    if "tags" in data and data["tags"] is not None:
+        data["tags"] = ", ".join(dict.fromkeys(t.strip().lower() for t in data["tags"].split(",") if t.strip()))
+    merged = {**doc, **data}
+    if filename:
+        filename = Path(filename).name
+    if filename or auto_rename:
+        data.update(processor.file_document(doc_id, processor.abs_path(doc), merged["doc_type"],
+                                            merged["correspondent"], merged["doc_date"], merged["amount"],
+                                            doc["ext"], filename=filename))
+    data["needs_review"] = 0
+    db.update_document(doc_id, **data)
+    return db.get_document(doc_id, with_content=False)
+
+
+@app.post("/api/documents/{doc_id}/reprocess")
+def reprocess(doc_id: int, mode: str = Query("default", pattern="^(default|local|ai|asis)$")):
+    doc = _doc_or_404(doc_id)
+    if doc["status"] in ("queued", "processing"):
+        raise HTTPException(409, "Already processing")
+    if mode == "ai" and not ai.credentials_available():
+        raise HTTPException(400, "No Anthropic credentials found. Set ANTHROPIC_API_KEY or run `ant auth login`.")
+    db.update_document(doc_id, status="queued")
+    processor.submit(doc_id, None if mode == "default" else mode)
+    return {"ok": True}
+
+
+@app.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: int):
+    doc = _doc_or_404(doc_id)
+    if doc["status"] == "processing":
+        raise HTTPException(409, "Document is being processed")
+    processor.abs_path(doc).unlink(missing_ok=True)
+    processor.thumb_path(doc_id).unlink(missing_ok=True)
+    db.delete_document(doc_id)
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------------------- settings & status
+
+class Settings(BaseModel):
+    ai_mode: Optional[str] = None
+    ai_model: Optional[str] = None
+    watch_enabled: Optional[bool] = None
+    watch_dir: Optional[str] = None
+
+
+@app.get("/api/settings")
+def get_settings():
+    return {
+        "ai_mode": processor.ai_mode(),
+        "ai_model": processor.ai_model(),
+        "ai_credentials": ai.credentials_available(),
+        "local_ocr": ocr.AVAILABLE,
+        "doc_types": analyze.TYPE_LABELS,
+        "queue": processor.queue_size(),
+        "data_dir": str(config.DATA_DIR),
+        "watch": watcher.status(),
+    }
+
+
+@app.put("/api/settings")
+def put_settings(body: Settings):
+    if body.ai_mode is not None:
+        if body.ai_mode not in ("off", "auto", "always"):
+            raise HTTPException(400, "ai_mode must be off, auto or always")
+        db.set_setting("ai_mode", body.ai_mode)
+    if body.ai_model:
+        db.set_setting("ai_model", body.ai_model.strip())
+    if body.watch_dir is not None and body.watch_dir.strip():
+        try:
+            folder = watcher.validate_folder(body.watch_dir.strip())
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, str(e))
+        db.set_setting("watch_dir", str(folder))
+    if body.watch_enabled is not None:
+        db.set_setting("watch_enabled", "1" if body.watch_enabled else "0")
+    watcher.wake()
+    return get_settings()
+
+
+@app.post("/api/watch/open")
+def open_watch_folder():
+    """Reveal the inbox folder in Finder (local app, macOS)."""
+    import subprocess
+    _, folder = watcher.settings()
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["open", str(folder)], check=False)
+    return {"ok": True}
+
+
+@app.get("/api/changes")
+def changes():
+    """Cheap signature the UI polls to notice documents added by the watch folder."""
+    return db.changes()
+
+
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+
+
+def run():
+    import uvicorn
+    uvicorn.run("app.main:app", host=config.HOST, port=config.PORT, log_level="info")
+
+
+if __name__ == "__main__":
+    run()

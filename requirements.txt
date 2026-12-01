@@ -1,0 +1,8 @@
+anthropic==2.16.0
+fastapi==0.165.0
+pillow==13.0.0
+pymupdf==2.2
+pyobjc-framework-Quartz==13.1
+pyobjc-framework-Vision==13.1
+python-multipart==0.0.34
+uvicorn==0.55.0

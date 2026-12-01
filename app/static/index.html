@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document Manager</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='6' y='3' width='20' height='26' rx='3' fill='%232f6fde'/><rect x='10' y='10' width='12' height='2' fill='white'/><rect x='10' y='15' width='12' height='2' fill='white'/><rect x='10' y='20' width='8' height='2' fill='white'/></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect x="6" y="3" width="20" height="26" rx="3" fill="currentColor"/><rect x="10" y="10" width="12" height="2" fill="var(--bg)"/><rect x="10" y="15" width="12" height="2" fill="var(--bg)"/><rect x="10" y="20" width="8" height="2" fill="var(--bg)"/></svg>
+      <span>Document Manager</span>
+    </div>
+    <div class="search">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder='Search everything… e.g. chase 2025, "property tax", water bill' autocomplete="off">
+    </div>
+    <div class="top-actions">
+      <div class="split">
+        <button id="btn-upload" class="btn primary split-main" title="Add and analyze documents">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 16V4m0 0l-5 5m5-5l5 5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Add documents
+        </button>
+        <button id="btn-upload-menu" class="btn primary split-caret" aria-label="More import options" aria-haspopup="menu" aria-expanded="false">▾</button>
+        <div class="menu" id="upload-menu" role="menu" hidden>
+          <button role="menuitem" data-upload="analyze"><b>Add &amp; analyze…</b><span>Read, rename and file automatically</span></button>
+          <button role="menuitem" data-upload="asis"><b>Import files as-is…</b><span>Keep names &amp; contents, no AI — for already-processed files</span></button>
+          <button role="menuitem" data-upload="asis-folder"><b>Import a folder as-is…</b><span>Everything inside, including subfolders</span></button>
+        </div>
+      </div>
+      <button id="btn-settings" class="btn icon" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      </button>
+      <input id="file-input" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp,.heic,.heif" hidden>
+      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="stats" id="stats"></div>
+
+      <section class="filter-group">
+        <button class="filter-link" data-quick="all">All documents</button>
+        <button class="filter-link" data-quick="review">Needs review <span class="count" id="review-count"></span></button>
+      </section>
+
+      <section class="filter-group">
+        <h3>Type</h3>
+        <div id="f-types" class="facet-list"></div>
+      </section>
+
+      <section class="filter-group">
+        <h3>Year</h3>
+        <div id="f-years" class="chips"></div>
+      </section>
+
+      <section class="filter-group">
+        <h3>From</h3>
+        <select id="f-corr"><option value="">Any sender</option></select>
+      </section>
+
+      <section class="filter-group">
+        <h3>Date range</h3>
+        <div class="row2">
+          <input type="date" id="f-from" aria-label="From date">
+          <input type="date" id="f-to" aria-label="To date">
+        </div>
+      </section>
+
+      <section class="filter-group">
+        <h3>Amount</h3>
+        <div class="row2">
+          <input type="number" id="f-min" placeholder="Min $" step="0.01" aria-label="Minimum amount">
+          <input type="number" id="f-max" placeholder="Max $" step="0.01" aria-label="Maximum amount">
+        </div>
+      </section>
+
+      <section class="filter-group">
+        <h3>Tags</h3>
+        <div id="f-tags" class="chips"></div>
+      </section>
+
+      <button class="btn subtle full" id="btn-clear">Clear filters</button>
+    </aside>
+
+    <main class="results">
+      <div class="results-head">
+        <div id="result-count" class="muted"></div>
+        <div class="active-filters" id="active-filters"></div>
+        <label class="sort">Sort
+          <select id="sort">
+            <option value="relevance">Relevance</option>
+            <option value="date_desc" selected>Newest date</option>
+            <option value="date_asc">Oldest date</option>
+            <option value="added_desc">Recently added</option>
+            <option value="amount_desc">Amount</option>
+            <option value="title">Title</option>
+          </select>
+        </label>
+      </div>
+      <div id="list" class="doc-list"></div>
+      <div class="pager"><button class="btn subtle" id="btn-more" hidden>Load more</button></div>
+      <div id="empty" class="empty" hidden>
+        <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true"><path d="M6 2h9l5 5v15a0 0 0 010 0H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        <h2>No documents yet</h2>
+        <p>Drop PDFs or photos of documents anywhere on this page, or use <b>Add documents</b>.<br>
+          They're read on this Mac, renamed by their contents and filed by year.</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Detail drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title" id="d-title"></div>
+        <div class="muted small" id="d-filename"></div>
+      </div>
+      <button class="btn icon" id="d-close" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="preview" id="d-preview"></div>
+      <div class="meta">
+        <div id="d-status"></div>
+        <form id="d-form" autocomplete="off">
+          <label>Title<input name="title"></label>
+          <div class="row2">
+            <label>Type<select name="doc_type" id="d-type"></select></label>
+            <label>Date<input name="doc_date" type="date"></label>
+          </div>
+          <label>From / correspondent<input name="correspondent" list="corr-list"></label>
+          <datalist id="corr-list"></datalist>
+          <div class="row2">
+            <label>Amount<input name="amount" type="number" step="0.01"></label>
+            <label>Account (last 4)<input name="account" maxlength="4"></label>
+          </div>
+          <label>Tags <span class="muted small">comma separated</span><input name="tags"></label>
+          <label>Summary<textarea name="summary" rows="2"></textarea></label>
+          <label>Notes<textarea name="notes" rows="2"></textarea></label>
+          <label class="check"><input type="checkbox" name="auto_rename" checked> Rename file to match these details</label>
+          <div class="form-actions">
+            <button type="submit" class="btn primary">Save</button>
+            <a class="btn subtle" id="d-download">Download</a>
+            <a class="btn subtle" id="d-open" target="_blank" rel="noopener">Open</a>
+          </div>
+        </form>
+        <details class="more-actions">
+          <summary>Re-analyze or delete</summary>
+          <div class="action-row">
+            <button class="btn subtle" data-reprocess="local">Re-analyze locally</button>
+            <button class="btn subtle" data-reprocess="ai">Re-analyze with AI</button>
+            <button class="btn subtle" data-reprocess="asis" title="Put the original filename back and use only filename/PDF metadata">Restore as-is</button>
+            <button class="btn danger" id="d-delete">Delete</button>
+          </div>
+          <p class="muted small">Re-analyzing replaces the current details (including your edits) and renames the file. “Restore as-is” puts the original name back.</p>
+        </details>
+        <details class="text-content">
+          <summary>Extracted text</summary>
+          <pre id="d-text"></pre>
+        </details>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Settings -->
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Settings</h2>
+      <fieldset>
+        <legend>AI assistance for hard-to-read documents</legend>
+        <label class="radio"><input type="radio" name="ai_mode" value="off"> <span><b>Off</b> — everything stays on this computer</span></label>
+        <label class="radio"><input type="radio" name="ai_mode" value="auto"> <span><b>Automatic</b> — only when local OCR or analysis is weak</span></label>
+        <label class="radio"><input type="radio" name="ai_mode" value="always"> <span><b>Always</b> — send every document for the best metadata</span></label>
+      </fieldset>
+      <label>Model<input name="ai_model"></label>
+      <fieldset class="watch-box">
+        <legend>Scanner inbox (watch folder)</legend>
+        <label class="check-row"><input type="checkbox" name="watch_enabled"> <span>Automatically import PDFs and images saved to this folder</span></label>
+        <div class="watch-path">
+          <input name="watch_dir" spellcheck="false" aria-label="Watch folder path">
+          <button type="button" class="btn subtle" id="watch-open">Show in Finder</button>
+        </div>
+        <div id="watch-status" class="muted small"></div>
+        <div class="muted small">Point your ScanSnap Home profile's <b>Save to</b> folder here. Imported files are removed from the folder; failures go to its <i>Failed</i> subfolder. Files placed in its <i>Import as-is</i> subfolder keep their names and skip analysis and AI.</div>
+      </fieldset>
+      <div id="settings-status" class="settings-status"></div>
+      <fieldset class="usage-box">
+        <legend>AI usage</legend>
+        <div id="settings-usage" class="muted small">Loading…</div>
+      </fieldset>
+      <div class="form-actions end">
+        <button value="cancel" class="btn subtle">Cancel</button>
+        <button value="save" class="btn primary" id="settings-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-zone" data-drop="analyze"><b>Add &amp; analyze</b><span>Read, rename and file</span></div>
+    <div class="drop-zone" data-drop="asis"><b>Import as-is</b><span>Keep names, no analysis or AI</span></div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
