@@ -87,6 +87,84 @@ def resume_pending():
         submit(doc_id)
 
 
+# ----------------------------------------------------------------------------- recovery
+
+UPLOAD_TEMP_PREFIXES = ("tmp", "combined-")
+
+
+def recover(inbox: Path | None = None):
+    """Tidy up after the server was stopped mid-work. Runs at startup, before the queue resumes and before
+    the watcher or any upload can touch incoming/.
+    - Unfinished documents whose file isn't where the database says are reconnected to it.
+    - Scanner-inbox files taken out of the inbox but never recorded go back to the inbox, under their
+      original name and subfolder, to be imported again.
+    - Partial uploads and half-written temporary files are deleted."""
+    referenced = db.stored_paths()
+    orphans = [p for p in config.INCOMING_DIR.rglob("*")
+               if p.is_file() and str(p.relative_to(config.DATA_DIR)) not in referenced]
+    hashes: dict[Path, str] = {}
+
+    def sha(p: Path) -> str:
+        if p not in hashes:
+            hashes[p] = sha256_file(p)
+        return hashes[p]
+
+    for doc in db.pending_documents():
+        if doc["stored_path"] and abs_path(doc).exists():
+            continue
+        home = config.INCOMING_DIR / f"{doc['id']}{doc['ext']}"
+        found = home if home.exists() else next(
+            (p for p in orphans if p.exists() and p.stat().st_size == doc["size"] and sha(p) == doc["sha256"]), None)
+        if found is None:
+            log.warning("Recovery: file for document #%s is missing; marking it as an error", doc["id"])
+            db.update_document(doc["id"], status="error", needs_review=1,
+                               error="The file was lost when the server stopped during import. Please add it again.")
+            continue
+        if found != home:
+            shutil.move(found, home)
+        db.update_document(doc["id"], stored_path=str(home.relative_to(config.DATA_DIR)),
+                           stored_name=doc["original_name"])
+        log.info("Recovery: reconnected document #%s to its file", doc["id"])
+
+    for p in orphans:
+        if not p.exists():
+            continue
+        rel = p.relative_to(config.INCOMING_DIR)
+        if rel.parts[0].startswith("watch-"):
+            if db.get_by_hash(sha(p)):
+                p.unlink()  # it was imported after all
+            elif inbox and inbox.is_dir():
+                inner = Path(*rel.parts[1:]) if len(rel.parts) > 1 else Path(p.name)
+                dest = _free_name(inbox / inner)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(p, dest)
+                log.info("Recovery: returned interrupted scanner import %s to the inbox", inner)
+            else:
+                log.warning("Recovery: %s was being imported from the inbox; the inbox isn't available, "
+                            "so it stays in %s", p.name, p.parent)
+        elif p.name.startswith(UPLOAD_TEMP_PREFIXES) or ".tmp." in p.name:
+            p.unlink()
+            log.info("Recovery: removed interrupted upload/temporary file %s", rel)
+    for d in sorted((d for d in config.INCOMING_DIR.glob("watch-*/**/") if d.is_dir()),
+                    key=lambda d: len(d.parts), reverse=True):
+        try:
+            d.rmdir()  # only empty folders
+        except OSError:
+            pass
+    for p in config.FILES_DIR.rglob("*.tmp.*"):  # half-written straightening of an already-filed document
+        if p.is_file() and str(p.relative_to(config.DATA_DIR)) not in referenced:
+            p.unlink()
+
+
+def _free_name(path: Path) -> Path:
+    n = 2
+    candidate = path
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem}_{n}{path.suffix}")
+        n += 1
+    return candidate
+
+
 def queue_size() -> int:
     return _pool._work_queue.qsize()
 
@@ -225,7 +303,15 @@ def file_document(doc_id: int, current: Path, doc_type, correspondent, doc_date,
         if target.resolve() == current.resolve():
             break
         if not target.exists() and not db.name_taken(str(rel), doc_id):
-            shutil.move(current, target)
+            # Record the new location before moving, so after an interrupted stop recover() finds the
+            # file either at the recorded path or still at incoming/<id><ext>.
+            db.update_document(doc_id, stored_path=str(rel), stored_name=rel.name)
+            try:
+                shutil.move(current, target)
+            except Exception:
+                db.update_document(doc_id, stored_path=str(current.relative_to(config.DATA_DIR)),
+                                   stored_name=current.name)
+                raise
             break
         rel = folder / f"{stem}_{n}{suffix}"
         n += 1

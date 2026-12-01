@@ -80,6 +80,7 @@ The app watches a folder, by default `~/Scanner Inbox`; change it in ⚙ Setting
 - **Clears the inbox:** imported files are removed from the inbox. Duplicates are skipped and removed too. A file that can't be imported goes to `Failed/`.
 - **Subfolders work; temp files are skipped:** files in subfolders are imported. Hidden or temporary files (`.*`, `~*`) are ignored.
 - **Nothing is lost while the app is off:** scans pile up in the folder and are imported at the next start.
+- **Stopping mid-import is safe:** unfinished documents resume at the next start. A scan the app was taking out of the inbox at that moment is put back and imported again.
 - **The page updates itself:** an open browser tab refreshes on its own when new documents arrive.
 
 ScanSnap Home setup: create a profile with **Save to** set to the inbox folder, **file format** PDF, and no linked

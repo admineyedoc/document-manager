@@ -46,7 +46,8 @@ Don't port-forward this to the internet. For access away from home, use Synology
 - **ScanSnap models that save directly to a network folder:** if your model supports this, point it at the `Scans` share.
 - **Already-processed files:** drop them in `Scans/Import as-is/`. They keep their names and skip analysis and AI.
 
-Scans pile up safely while the container is stopped and are imported when it starts.
+Scans pile up safely while the container is stopped and are imported when it starts. Stopping or restarting the
+container mid-import is also safe: unfinished documents resume where they left off.
 
 Subfolders inside `Scans` are scanned too. Once their files are imported, empty subfolders are removed after a
 minute's delay, so a scanner that has just created a folder isn't disturbed. A folder that still contains anything else, e.g. a `.txt` file, is left

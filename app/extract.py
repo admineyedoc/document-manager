@@ -129,13 +129,16 @@ def straighten_pdf(path: Path, rotations: dict[int, int]):
 
 
 def straighten_image(path: Path, angle: int):
-    """Rotate a stored image file in place so it reads upright."""
-    img = Image.open(path)
-    img = ImageOps.exif_transpose(img).rotate(angle, expand=True)
+    """Rotate a stored image file so it reads upright. Writes a temporary file and swaps it in, so an
+    interrupted save can't damage the original."""
+    tmp = path.with_name(f"{path.stem}.tmp{path.suffix}")
+    with Image.open(path) as im:
+        img = ImageOps.exif_transpose(im).rotate(angle, expand=True)
     if path.suffix.lower() in (".jpg", ".jpeg"):
-        img.convert("RGB").save(path, quality=92)
+        img.convert("RGB").save(tmp, quality=92)
     else:
-        img.save(path)
+        img.save(tmp)
+    tmp.replace(path)
 
 
 def images_to_pdf(paths: list[Path], out: Path, page_width_pt: float = 612.0):

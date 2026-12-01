@@ -31,6 +31,7 @@ async def lifespan(_app):
     if enabled and (problem := config.write_problem(inbox, "the scanner inbox / DM_WATCH_DIR")):
         log.warning("%s\n  The library still works; only automatic imports from the inbox are affected.", problem)
     db.init()
+    processor.recover(watcher.settings()[1])
     processor.resume_pending()
     watcher.start()
     yield

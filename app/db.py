@@ -195,6 +195,18 @@ def pending_ids() -> list[int]:
             "SELECT id FROM documents WHERE status IN ('queued','processing') ORDER BY id")]
 
 
+def pending_documents() -> list[dict]:
+    with tx() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id, sha256, ext, size, original_name, stored_path FROM documents "
+            "WHERE status IN ('queued','processing') ORDER BY id")]
+
+
+def stored_paths() -> set[str]:
+    with tx() as c:
+        return {r["stored_path"] for r in c.execute("SELECT stored_path FROM documents WHERE stored_path IS NOT NULL")}
+
+
 def known_correspondents() -> list[str]:
     with tx() as c:
         return [r["correspondent"] for r in c.execute(

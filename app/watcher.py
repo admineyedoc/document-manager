@@ -178,10 +178,15 @@ def _prune_empty_dirs(folder: Path):
 
 
 def _import(path: Path, folder: Path):
-    tmp = config.INCOMING_DIR / f"watch-{uuid.uuid4().hex}{path.suffix.lower()}"
+    # Take it out of the inbox first (atomic on the same volume). The staging folder keeps the file's path
+    # inside the inbox, so if the server stops before it is recorded, processor.recover() can put it back.
+    staging = config.INCOMING_DIR / f"watch-{uuid.uuid4().hex}"
+    tmp = staging / path.relative_to(folder)
     try:
-        shutil.move(path, tmp)               # take it out of the inbox first (atomic on the same volume)
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(path, tmp)
     except OSError as e:
+        _remove_empty_tree(staging)
         log.info("Watch folder: %s not ready yet (%s)", path.name, e)
         return
     try:
@@ -203,3 +208,14 @@ def _import(path: Path, folder: Path):
             shutil.move(tmp, dest)
         _status["last_error"] = f"{path.name}: {e}"
         log.exception("Watch folder: failed to import %s (moved to %s)", path.name, dest)
+    finally:
+        _remove_empty_tree(staging)
+
+
+def _remove_empty_tree(root: Path):
+    """Remove a staging folder and its subfolders if they hold no files (never deletes files)."""
+    for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True) + [root]:
+        try:
+            d.rmdir()
+        except OSError:
+            pass
