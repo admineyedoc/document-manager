@@ -48,7 +48,8 @@ Over SSH on a Synology, put `sudo` in front.
    It contains the library and the project's `docker-compose.yml`. Use a destination that isn't this NAS:
    a USB disk, another NAS or a cloud target.
    - **Turn on client-side encryption.** The backup holds your personal documents, and `docker-compose.yml` holds your
-     app password and Anthropic API key.
+     Anthropic API key. The data folder also holds `auth.json` (the hashed sign-in password) and `session.key`
+     (which signs sessions); restoring them restores your sign-in.
    - Keep several versions with Hyper Backup's rotation, e.g. "Smart Recycle".
 3. **Test a restore now and then.** Restore one file from `files/` to another folder and open it.
 

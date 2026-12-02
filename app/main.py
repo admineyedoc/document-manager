@@ -1,20 +1,20 @@
 """FastAPI app: REST API + static single-page front end."""
-import base64
+import asyncio
 import logging
 import mimetypes
-import secrets
 import os
 import tempfile
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, backup, config, db, extract, ocr, processor, watcher
+from . import ai, analyze, auth, backup, config, db, extract, ocr, processor, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -23,10 +23,8 @@ STATIC = Path(__file__).parent / "static"
 
 @asynccontextmanager
 async def lifespan(_app):
-    if config.HOST not in ("127.0.0.1", "localhost", "::1") and not config.AUTH_PASSWORD:
-        log.warning("Listening on %s without a password. Set DM_PASSWORD unless access is restricted "
-                    "another way (e.g. Docker publishing the port on 127.0.0.1 only).", config.HOST)
     config.ensure_dirs()
+    auth.startup()
     enabled, inbox = watcher.settings_before_db()
     if enabled and (problem := config.write_problem(inbox, "the scanner inbox / DM_WATCH_DIR")):
         log.warning("%s\n  The library still works; only automatic imports from the inbox are affected.", problem)
@@ -50,23 +48,157 @@ async def no_stale_ui(request, call_next):
     return response
 
 
+PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/api/login", "/api/logout", "/api/setup"}
+
+
 @app.middleware("http")
-async def basic_auth(request, call_next):
-    """Optional login: active only when DM_PASSWORD is set. /healthz stays open for container health checks."""
-    if not config.AUTH_PASSWORD or request.url.path == "/healthz":
+async def require_login(request, call_next):
+    """Browsers get the sign-in page (or the first-launch setup page); scripts may send HTTP Basic auth.
+    /healthz stays open for container health checks."""
+    path = request.url.path
+    if not auth.enabled() or path in PUBLIC_PATHS:
         return await call_next(request)
+    if auth.current() is None:
+        if path.startswith("/api/") or request.method != "GET":
+            return JSONResponse({"detail": "Set an admin password first"}, status_code=401)
+        return RedirectResponse(auth.login_url(request, "/setup"), status_code=303)
+    session = auth.read_token(request.cookies.get(auth.COOKIE))
+    if session:
+        response = await call_next(request)
+        lifetime = auth.LONG_LIFETIME if session.get("r") else auth.SHORT_LIFETIME
+        if session["exp"] - time.time() < lifetime / 2 and auth.read_token(request.cookies.get(auth.COOKIE)):
+            # sliding renewal for people who keep using the app (unless the request just changed the password)
+            auth.set_cookie(response, request, auth.make_token(bool(session.get("r"))), bool(session.get("r")))
+        return response
     header = request.headers.get("authorization", "")
-    if header[:6].lower() == "basic ":
-        try:
-            user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
-        except Exception:
-            user = pw = ""
-        ok_user = secrets.compare_digest(user.encode(), config.AUTH_USERNAME.encode())
-        ok_pw = secrets.compare_digest(pw.encode(), config.AUTH_PASSWORD.encode())
-        if ok_user and ok_pw:
+    if header:
+        ip = auth.client_ip(request)
+        if wait := auth.retry_after(ip):
+            return JSONResponse({"detail": auth.too_many_message(wait)}, status_code=429,
+                                headers={"Retry-After": str(wait)})
+        if await asyncio.to_thread(auth.basic_auth_ok, header):
             return await call_next(request)
-    return Response("Login required", status_code=401,
-                    headers={"WWW-Authenticate": 'Basic realm="Document Manager", charset="UTF-8"'})
+        await auth.record_failure(ip)
+    if path.startswith("/api/") or request.method != "GET":
+        return JSONResponse({"detail": "Login required"}, status_code=401)
+    return RedirectResponse(auth.login_url(request), status_code=303)
+
+
+# ----------------------------------------------------------------------------- sign in / out, setup
+
+class Login(BaseModel):
+    username: str = ""
+    password: str = ""
+    remember: bool = False
+
+
+class Setup(BaseModel):
+    code: str = ""
+    username: str = ""
+    password: str = ""
+    remember: bool = True
+
+
+class PasswordChange(BaseModel):
+    current_password: str = ""
+    new_password: str = ""
+
+
+def _rate_limit(request: Request) -> str:
+    ip = auth.client_ip(request)
+    if wait := auth.retry_after(ip):
+        raise HTTPException(429, auth.too_many_message(wait), headers={"Retry-After": str(wait)})
+    return ip
+
+
+@app.get("/login")
+def login_page():
+    if not auth.enabled():
+        return RedirectResponse("/", status_code=303)
+    if auth.current() is None:
+        return RedirectResponse("/setup", status_code=303)
+    return FileResponse(STATIC / "login.html", media_type="text/html")
+
+
+@app.get("/setup")
+def setup_page():
+    if not auth.enabled():
+        return RedirectResponse("/", status_code=303)
+    if auth.current() is not None:
+        return RedirectResponse("/login", status_code=303)
+    return FileResponse(STATIC / "setup.html", media_type="text/html")
+
+
+@app.get("/auth.css")
+def auth_css():
+    return FileResponse(STATIC / "auth.css", media_type="text/css")
+
+
+@app.post("/api/setup")
+async def setup(body: Setup, request: Request):
+    if not auth.enabled():
+        raise HTTPException(404, "Sign-in is disabled")
+    if auth.current() is not None:
+        raise HTTPException(409, "A password has already been set. Sign in instead.")
+    ip = _rate_limit(request)
+    try:
+        await asyncio.to_thread(auth.complete_setup, body.code, body.username.strip(), body.password)
+    except PermissionError as e:
+        await auth.record_failure(ip)
+        log.warning("Wrong setup code from %s", ip)
+        raise HTTPException(401, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    auth.clear_failures(ip)
+    response = JSONResponse({"ok": True})
+    auth.set_cookie(response, request, auth.make_token(body.remember), body.remember)
+    return response
+
+
+@app.post("/api/login")
+async def login(body: Login, request: Request):
+    if not auth.enabled():
+        return {"ok": True}
+    if auth.current() is None:
+        raise HTTPException(409, "No password has been set yet.")
+    ip = _rate_limit(request)
+    if not await asyncio.to_thread(auth.check_credentials, body.username.strip(), body.password):
+        await auth.record_failure(ip)
+        log.warning("Failed sign-in for %r from %s", body.username[:64], ip)
+        raise HTTPException(401, "Incorrect username or password.")
+    auth.clear_failures(ip)
+    response = JSONResponse({"ok": True})
+    auth.set_cookie(response, request, auth.make_token(body.remember), body.remember)
+    return response
+
+
+@app.post("/api/logout")
+def logout(request: Request):
+    response = JSONResponse({"ok": True})
+    auth.clear_cookie(response, request)
+    return response
+
+
+@app.post("/api/password")
+async def change_password(body: PasswordChange, request: Request):
+    if not auth.enabled():
+        raise HTTPException(404, "Sign-in is disabled")
+    if auth.env_managed():
+        raise HTTPException(409, "The password is set by DM_PASSWORD in the compose file. Remove DM_PASSWORD "
+                                 "there and restart the container to manage it here.")
+    ip = _rate_limit(request)
+    try:
+        await asyncio.to_thread(auth.change_password, body.current_password, body.new_password)
+    except PermissionError as e:
+        await auth.record_failure(ip)
+        raise HTTPException(400, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    # Every session, this one included, was signed with the old password. Re-issue this browser's cookie.
+    remember = auth.remember_flag(request.cookies.get(auth.COOKIE))
+    response = JSONResponse({"ok": True})
+    auth.set_cookie(response, request, auth.make_token(remember), remember)
+    return response
 
 
 @app.get("/healthz")
@@ -298,6 +430,8 @@ def get_settings():
         "backup": backup.status(),
         "version": config.VERSION,
         "commit": config.COMMIT,
+        "auth": {"enabled": auth.enabled(), "env_managed": auth.env_managed(),
+                 "username": (auth.current() or {}).get("username")},
     }
 
 

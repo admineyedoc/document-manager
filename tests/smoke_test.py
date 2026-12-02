@@ -5,8 +5,8 @@
 Generates sample documents (text PDF, scanned image, sideways scan, as-is import), uploads them,
 waits for processing and checks the results. Uses only the stdlib + PyMuPDF + Pillow (already
 dependencies). Never calls the AI: it switches AI mode off for the run and restores it afterwards.
-Run it against an empty/test library — it adds documents. If the server has a login, set
-DM_USERNAME / DM_PASSWORD in the environment.
+Run it against an empty/test library — it adds documents. Set DM_USERNAME / DM_PASSWORD in the
+environment to the app's sign-in (sent as HTTP Basic auth).
 """
 import base64
 import io

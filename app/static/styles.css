@@ -223,6 +223,12 @@ summary { cursor: pointer; color: var(--muted); font-weight: 550; }
 .status-box .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; margin-top: 4px; }
 
 /* ---------- settings dialog ---------- */
+.account-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.account-actions { display: flex; gap: 6px; }
+#password-dialog { width: min(400px, 92vw); }
+#password-dialog label { margin-bottom: 10px; }
+#password-dialog label input { width: 100%; }
+.pw-error { margin-top: 8px; color: var(--danger); }
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); width: min(520px, 92vw); padding: 20px 22px; box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(10, 14, 20, .4); }
 dialog h2 { margin: 0 0 12px; font-size: 18px; }

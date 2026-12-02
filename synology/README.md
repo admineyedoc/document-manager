@@ -21,15 +21,26 @@ to see whether your model has Container Manager.
 3. **Source:** "Create docker-compose.yml". Paste [`docker-compose.yml`](docker-compose.yml) and edit:
    - `user:` your `uid:gid` from step 1
    - the two volume paths, if yours differ
-   - **`DM_PASSWORD`**: required, because the app is reachable from your network
    - `ANTHROPIC_API_KEY`: optional; leave it empty for local-only processing
 4. Click **Next**, then **Done**. Container Manager downloads the image and starts it.
 
-Open `http://<nas-ip>:8765` and sign in with `admin` and your password.
+Open `http://<nas-ip>:8765`. The first time, it asks you to create the admin account:
+1. **Find the setup code** in **Container Manager → Container → document-manager → Log**. It looks like
+   `Setup code: ABCD-EFGH-JKMN`. Only someone who can see the log can create the account.
+2. **Enter the code,** then choose a username and password (at least 10 characters).
+
+You're signed in. Change the password later in ⚙ Settings → Sign-in.
+
+- **Forgot the password:** open the container's terminal in Container Manager (or SSH in and run
+  `sudo docker exec -it document-manager sh`), then run `python -m app.auth reset`. It signs everyone out and prints a new
+  setup code; reload the app to set a new password.
+- **Already had `DM_PASSWORD` in your compose file?** Updating keeps it working: on first start the password is saved
+  (hashed) in the data folder. You can then delete the `DM_USERNAME` and `DM_PASSWORD` lines from the project and rebuild it,
+  so the password isn't kept in plain text. While `DM_PASSWORD` is set, the password can't be changed in Settings.
 
 ## 3. HTTPS (recommended)
 
-The login uses HTTP Basic auth, so it needs HTTPS. Otherwise the password crosses your network unencrypted.
+Without HTTPS, the password and session cookie cross your network unencrypted.
 1. **Add a reverse proxy rule.** Go to **Control Panel → Login Portal → Advanced → Reverse Proxy → Create**:
    - Source: `HTTPS`, hostname e.g. `docs.<yourname>.synology.me`, port `443`
    - Destination: `HTTP`, `localhost`, port `8765`
@@ -53,7 +64,7 @@ encrypted network between your own devices. It's free for personal use and needs
 
 Notes:
 - **The address works at home too,** as long as Tailscale is on, so one bookmark covers both.
-- **Plain `http://` is fine here:** Tailscale encrypts the connection end to end, password included. Keep `DM_PASSWORD` set anyway.
+- **Plain `http://` is fine here:** Tailscale encrypts the connection end to end, password included.
 - **Keep port 8765 published on the network:** the compose `ports:` line must stay `"8765:8765"`. If you changed it to
   `"127.0.0.1:8765:8765"` (step 3 of HTTPS), Tailscale can't reach the app. Change it back, or reach the app at home
   through the reverse proxy and on Tailscale through `:8765`.

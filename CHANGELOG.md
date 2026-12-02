@@ -9,6 +9,30 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
+### Added
+- **Sign-in page** instead of the browser's Basic-auth popup, with "Keep me signed in for 30 days" (otherwise the
+  session ends when the browser closes, or after 12 hours). Links such as `/#scan` and `/#doc=…` still open after
+  signing in.
+- **Admin account created on first launch.** The setup page needs a one-time **setup code** printed in the container
+  log, so a stranger who reaches the URL first can't claim the app. The password is stored only as a salted scrypt
+  hash in `auth.json` in the data folder.
+- **⚙ Settings → Sign-in:** change the password (signs out other devices) and sign out.
+- **Password reset:** `python -m app.auth reset` in the container clears the password and prints a new setup code.
+  `python -m app.auth status` shows the current state.
+- Five wrong passwords or setup codes from one address lock it out for 15 minutes. Behind Cloudflare the visitor's
+  real address (`CF-Connecting-IP`) is used.
+
+### Changed
+- **Sign-in is now always on.** Without `DM_PASSWORD` the app no longer runs open; it asks for an admin account on
+  first visit. `DM_AUTH=off` restores the old no-login behaviour for a machine nobody else can reach.
+- `DM_PASSWORD` is now optional. If set, it is the password (saved hashed at startup) and can't be changed in
+  Settings. Existing setups keep working; you can then remove it from the compose file.
+- Sessions are signed, HttpOnly, SameSite=Lax cookies, Secure over HTTPS (including behind Cloudflare). Changing the
+  password or deleting `session.key` signs everyone out.
+- Scripts can still send HTTP Basic credentials (e.g. `curl -u admin:…`); the app no longer asks browsers for them.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

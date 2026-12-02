@@ -34,12 +34,57 @@ const state = {
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
+  if (res.status === 401) {  // session expired or signed out elsewhere
+    goToLogin();
+    throw new Error("Signed out");
+  }
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = j.detail?.toString() || msg; } catch {}
     throw new Error(msg);
   }
   return res.json();
+}
+
+function goToLogin() {
+  const here = location.pathname + location.search;
+  location.href = (here === "/" ? "/login" : "/login?next=" + encodeURIComponent(here)) + location.hash;
+}
+
+async function signOut() {
+  try { await fetch("/api/logout", { method: "POST" }); } catch {}
+  location.href = "/login";
+}
+
+function openPasswordDialog() {
+  const form = $("#password-form");
+  form.reset();
+  $("#pw-username").value = $("#account-user").textContent;  // helps password managers save the new one
+  $("#password-error").hidden = true;
+  $("#password-dialog").showModal();
+  form.current.focus();
+}
+
+async function changePassword(e) {
+  e.preventDefault();
+  const form = e.target, errEl = $("#password-error");
+  const fail = (msg) => { errEl.textContent = msg; errEl.hidden = false; };
+  errEl.hidden = true;
+  if (!form.current.value) return fail("Enter your current password.");
+  if (form.new.value.length < 10) return fail("Use at least 10 characters for the new password.");
+  if (form.new.value !== form.confirm.value) return fail("The new passwords don't match.");
+  const btn = $("#password-save");
+  btn.disabled = true;
+  try {
+    await api("/api/password", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current_password: form.current.value, new_password: form.new.value }) });
+    $("#password-dialog").close();
+    toast("Password changed. Other devices have been signed out.");
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function toast(msg, { error = false, spin = false, ttl = 4000 } = {}) {
@@ -486,6 +531,10 @@ async function openSettings() {
   form.backup_keep.value = s.backup.keep;
   $("#backup-check-result").hidden = true;
   renderBackup(s.backup);
+  $("#account-box").hidden = !s.auth.enabled;
+  $("#account-user").textContent = s.auth.username || "";
+  $("#change-password").hidden = s.auth.env_managed;
+  $("#account-note").hidden = !s.auth.env_managed;
   $("#app-version").textContent = `Document Manager ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}
   $("#settings").showModal();
@@ -686,6 +735,10 @@ function init() {
   $("#btn-settings").addEventListener("click", openSettings);
   $("#stats").addEventListener("click", (e) => { if (e.target.closest("#usage-card")) openSettings(); });
   $("#settings-form").addEventListener("submit", saveSettings);
+  $("#sign-out").addEventListener("click", signOut);
+  $("#change-password").addEventListener("click", openPasswordDialog);
+  $("#password-form").addEventListener("submit", changePassword);
+  $("#password-cancel").addEventListener("click", () => $("#password-dialog").close());
   $("#backup-now").addEventListener("click", backupNow);
   $("#backup-check").addEventListener("click", checkLibrary);
 }

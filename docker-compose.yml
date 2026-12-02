@@ -6,7 +6,8 @@ services:
     container_name: document-manager
     restart: unless-stopped
     ports:
-      # Published on localhost only: the app has no login. See README before exposing it on a network.
+      # Published on localhost only. First visit: create the admin account with the setup code from
+      # `docker compose logs`. See README before exposing it on a network.
       - "127.0.0.1:${DM_PORT:-8765}:8765"
     volumes:
       - ${DM_LIBRARY:-./data}:/data            # database + filed documents

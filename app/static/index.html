@@ -219,6 +219,18 @@
           kept in the library's <i>backups</i> folder. They don't include the document files: also back up the whole
           library folder, e.g. with Hyper Backup on a Synology.</div>
       </fieldset>
+      <fieldset class="watch-box account-box" id="account-box" hidden>
+        <legend>Sign-in</legend>
+        <div class="account-row">
+          <span>Signed in as <b id="account-user"></b></span>
+          <span class="account-actions">
+            <button type="button" class="btn subtle" id="change-password">Change password…</button>
+            <button type="button" class="btn subtle" id="sign-out">Sign out</button>
+          </span>
+        </div>
+        <div class="muted small" id="account-note" hidden>The password is set by <code>DM_PASSWORD</code> in the compose file.
+          Remove it there and restart the container to change the password here.</div>
+      </fieldset>
       <div id="settings-status" class="settings-status"></div>
       <fieldset class="usage-box">
         <legend>AI usage</legend>
@@ -228,6 +240,22 @@
         <span class="muted small app-version" id="app-version"></span>
         <button value="cancel" class="btn subtle">Cancel</button>
         <button value="save" class="btn primary" id="settings-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="password-dialog">
+    <form id="password-form" novalidate>
+      <h2>Change password</h2>
+      <input type="text" name="username" id="pw-username" autocomplete="username" hidden>
+      <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+      <label>New password <input type="password" name="new" autocomplete="new-password" minlength="10" required></label>
+      <label>Confirm new password <input type="password" name="confirm" autocomplete="new-password" required></label>
+      <div class="muted small">At least 10 characters. Other browsers and devices will be signed out.</div>
+      <div class="pw-error small" id="password-error" role="alert" hidden></div>
+      <div class="form-actions end">
+        <button type="button" class="btn subtle" id="password-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="password-save">Change password</button>
       </div>
     </form>
   </dialog>

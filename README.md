@@ -19,8 +19,23 @@ docker compose up -d --build      # http://127.0.0.1:8765
   for other languages, and set `DM_OCR_LANGS` to match.
 - The container runs as UID 1000, so the `./data` and `./inbox` folders on the host must be writable by that user.
 
-> **Security:** without `DM_PASSWORD` the app has **no login**. That's why the compose file only publishes it on `127.0.0.1`.
-> To use it from other devices, set `DM_PASSWORD`, put HTTPS in front of it (reverse proxy), and don't expose it to the internet.
+### Sign-in
+
+On first launch the app asks you to create the admin account. To make sure only you can do that, the setup page
+asks for a **setup code** that is printed in the container log (`docker compose logs document-manager`, or
+`docker compose exec document-manager python -m app.auth status`). The password is stored only as a salted scrypt hash in
+`auth.json` in the library folder; change it in ⚙ Settings → Sign-in.
+
+- **Forgot the password:** `docker compose exec document-manager python -m app.auth reset` clears it, signs everyone out and
+  prints a new setup code. No restart needed.
+- **Password in config instead:** set `DM_PASSWORD` (and optionally `DM_USERNAME`). It then can't be changed in Settings.
+  If you set it before this sign-in page existed, it keeps working: on first start it is saved (hashed), and you can
+  then remove it from your compose file.
+- **No sign-in at all:** `DM_AUTH=off`, only for a machine nobody else can reach.
+- Scripts can sign in with HTTP Basic auth, e.g. `curl -u admin:… http://…/api/documents`.
+
+> **Security:** use HTTPS (a reverse proxy, Cloudflare Tunnel, or Tailscale) whenever other devices reach the app.
+> Five wrong passwords or setup codes from one address lock it out for 15 minutes.
 
 Prebuilt multi-arch images (amd64 and arm64) are published to `ghcr.io/admineyedoc/document-manager`:
 
@@ -111,8 +126,8 @@ Open the app in your phone's browser and tap the **camera** button. You can also
 Photos are shrunk to about 2400px on the phone before uploading, which keeps it fast without hurting OCR.
 To jump straight to the camera, bookmark or add **`http://<server>:8765/#scan`** to your Home Screen.
 
-Your phone has to reach the server over the network, so set `DM_PASSWORD` and publish the port on your network
-(the Synology setup already does both).
+Your phone has to reach the server over the network, so publish the port on your network
+(the Synology setup already does).
 
 ## Searching
 
@@ -148,8 +163,10 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 |---|---|---|
 | `DM_DATA_DIR` | `/data` | database, filed documents, thumbnails |
 | `DM_HOST` | `0.0.0.0` | address inside the container |
-| `DM_PASSWORD` | *(none)* | enables a login (HTTP Basic auth); set it whenever other devices can reach the app |
-| `DM_USERNAME` | `admin` | login name, used when `DM_PASSWORD` is set |
+| `DM_AUTH` | `on` | `off` disables sign-in entirely |
+| `DM_PASSWORD` | *(none)* | optional: fixes the password in config instead of setting it on first launch. Changing it signs everyone out |
+| `DM_USERNAME` | `admin` | username, used with `DM_PASSWORD` |
+| `DM_SECRET_KEY` | *(random, saved as `data/session.key`)* | signs session cookies; set it only to manage the key yourself |
 | `DM_PORT` | `8765` | |
 | `DM_WATCH_DIR` | `/inbox` | default scanner inbox |
 | `DM_OCR_ENGINE` | `tesseract` | `none` turns local OCR off |

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6fde">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Set up · Document Manager</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='6' y='3' width='20' height='26' rx='3' fill='%232f6fde'/><rect x='10' y='10' width='12' height='2' fill='white'/><rect x='10' y='15' width='12' height='2' fill='white'/><rect x='10' y='20' width='8' height='2' fill='white'/></svg>">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect x="6" y="3" width="20" height="26" rx="3" fill="currentColor"/><rect x="10" y="10" width="12" height="2" fill="var(--panel)"/><rect x="10" y="15" width="12" height="2" fill="var(--panel)"/><rect x="10" y="20" width="8" height="2" fill="var(--panel)"/></svg>
+      <span>Document Manager</span>
+    </div>
+    <form class="card" id="setup" novalidate>
+      <h1>Create the admin account</h1>
+      <p class="lead">This is the first launch. Choose the username and password you'll sign in with.</p>
+      <div class="error" id="error" role="alert" hidden></div>
+      <label>Setup code
+        <input type="text" name="code" id="code" class="code" autocomplete="one-time-code" autocapitalize="characters"
+               autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required>
+        <span class="field-note">Shown in the container log (Synology: Container Manager → Container → document-manager → Log),
+          or run <code>python -m app.auth status</code> in the container.</span>
+      </label>
+      <label>Username
+        <input type="text" name="username" id="username" value="admin" autocomplete="username" autocapitalize="none"
+               autocorrect="off" spellcheck="false" required>
+      </label>
+      <label>Password
+        <span class="pw">
+          <input type="password" name="password" id="password" autocomplete="new-password" minlength="10" required>
+          <button type="button" class="toggle" data-for="password" aria-label="Show password">Show</button>
+        </span>
+        <span class="field-note">At least 10 characters. A passphrase of a few unrelated words works well.</span>
+      </label>
+      <label>Confirm password
+        <span class="pw">
+          <input type="password" name="confirm" id="confirm" autocomplete="new-password" required>
+          <button type="button" class="toggle" data-for="confirm" aria-label="Show password">Show</button>
+        </span>
+      </label>
+      <label class="check"><input type="checkbox" id="remember" checked> Keep me signed in for 30 days</label>
+      <button class="submit" id="submit" type="submit">Create account</button>
+    </form>
+  </main>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+    const err = $("error"), btn = $("submit");
+    $("code").focus();
+
+    for (const t of document.querySelectorAll(".toggle")) {
+      t.addEventListener("click", () => {
+        const input = $(t.dataset.for), show = input.type === "password";
+        input.type = show ? "text" : "password";
+        t.textContent = show ? "Hide" : "Show";
+        t.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      });
+    }
+
+    function fail(msg, focus) {
+      err.textContent = msg;
+      err.hidden = false;
+      if (focus) focus.focus();
+    }
+
+    function destination() {
+      const next = new URLSearchParams(location.search).get("next") || "/";
+      const safe = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+      return safe + location.hash;
+    }
+
+    $("setup").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const code = $("code").value.trim(), username = $("username").value.trim(), password = $("password").value;
+      if (!code) return fail("Enter the setup code from the container log.", $("code"));
+      if (!username) return fail("Choose a username.", $("username"));
+      if (password.length < 10) return fail("Use at least 10 characters for the password.", $("password"));
+      if (password !== $("confirm").value) return fail("The two passwords don't match.", $("confirm"));
+      btn.disabled = true;
+      btn.textContent = "Creating…";
+      try {
+        const res = await fetch("/api/setup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, username, password, remember: $("remember").checked }),
+        });
+        if (res.ok) {
+          localStorage.setItem("dm-username", username);
+          location.replace(destination());
+          return;
+        }
+        let msg = "Setup failed.";
+        try { msg = (await res.json()).detail || msg; } catch {}
+        if (res.status === 409) { location.replace("/login"); return; }
+        fail(msg, res.status === 401 ? $("code") : null);
+      } catch {
+        fail("Can't reach the server. Check your connection and try again.");
+      }
+      btn.disabled = false;
+      btn.textContent = "Create account";
+    });
+  </script>
+</body>
+</html>

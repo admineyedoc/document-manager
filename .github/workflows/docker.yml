@@ -33,15 +33,36 @@ jobs:
           docker run -d --name dm -p 127.0.0.1:8765:8765 document-manager:ci
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/healthz && break; sleep 1; done
 
+      - name: First launch asks for a password, protected by the setup code in the log
+        run: |
+          B=http://127.0.0.1:8765; H='content-type: application/json'
+          test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $B/)" = "303 $B/setup"
+          test "$(curl -s -o /dev/null -w '%{http_code}' $B/api/settings)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' $B/setup)" = 200
+          CODE=$(docker logs dm 2>&1 | grep -o 'Setup code: [A-Z0-9-]*' | tail -1 | awk '{print $3}')
+          test -n "$CODE"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" \
+            -d '{"code":"AAAA-AAAA-AAAA","username":"admin","password":"ci-setup-pass"}' $B/api/setup)" = 401
+          SETUP=$(printf '{"code":"%s","username":"admin","password":"ci-setup-pass"}' "$CODE")
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d "$SETUP" $B/api/setup)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d "$SETUP" $B/api/setup)" = 409
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass $B/api/settings)" = 200
+          docker exec dm python -m app.auth status | grep -q "Password set"
+
       - name: Smoke test (Tesseract OCR, no AI)
-        run: docker exec dm python tests/smoke_test.py http://127.0.0.1:8765
+        run: docker exec -e DM_PASSWORD=ci-setup-pass dm python tests/smoke_test.py http://127.0.0.1:8765
+
+      - name: Password reset prints a new setup code
+        run: |
+          docker exec dm python -m app.auth reset | grep -q 'Setup code: '
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass http://127.0.0.1:8765/api/settings)" = 401
 
       - name: Backup snapshot + library check
         run: |
           docker exec dm python -m app.backup
           docker exec dm python -m app.backup check
 
-      - name: Login is enforced when DM_PASSWORD is set (Synology-style user id)
+      - name: DM_PASSWORD sets the password (Synology-style user id)
         run: |
           docker run -d --name dm-auth --user 1026:100 -e DM_PASSWORD=ci-secret -p 127.0.0.1:8766:8765 \
             --tmpfs /data:uid=1026 --tmpfs /inbox:uid=1026 document-manager:ci
@@ -49,6 +70,15 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/settings)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:wrong http://127.0.0.1:8766/api/settings)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-secret http://127.0.0.1:8766/api/settings)" = 200
+          # Browsers are sent to the sign-in page; a session cookie then grants access
+          test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://127.0.0.1:8766/)" = "303 http://127.0.0.1:8766/login"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/login)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+            -d '{"username":"admin","password":"nope"}' http://127.0.0.1:8766/api/login)" = 401
+          test "$(curl -s -c /tmp/jar -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+            -d '{"username":"admin","password":"ci-secret"}' http://127.0.0.1:8766/api/login)" = 200
+          test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/settings)" = 200
+          test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/)" = 200
           docker exec -e DM_PASSWORD=ci-secret dm-auth python tests/smoke_test.py http://127.0.0.1:8765
 
       - name: Container logs

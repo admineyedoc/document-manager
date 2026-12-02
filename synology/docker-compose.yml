@@ -5,7 +5,8 @@
 #                                               /volume1/Scans   (your scanner saves here)
 #   2. Find your NAS user's IDs: SSH in and run `id` (e.g. uid=1026(yourname) gid=100(users)),
 #      and put them in "user:" below.
-#   3. Change DM_PASSWORD.
+#   3. After it starts, open the app and create the admin account. It asks for a setup code, which is in
+#      Container Manager → Container → document-manager → Log.
 services:
   document-manager:
     image: ghcr.io/admineyedoc/document-manager:latest
@@ -18,8 +19,6 @@ services:
       - /volume1/docker/document-manager/data:/data
       - /volume1/Scans:/inbox                # scanner inbox; "Import as-is" subfolder is created inside
     environment:
-      DM_USERNAME: admin
-      DM_PASSWORD: change-me-to-a-long-password   # <- REQUIRED: the app is reachable from your network
       DM_AI_MODE: auto                       # off | auto | always
       DM_AI_MODEL: claude-opus-5-5           # or claude-sonnet-5-5 / claude-haiku-5-5 (cheapest); Settings can override
       DM_OCR_LANGS: eng+fra

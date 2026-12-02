@@ -16,8 +16,9 @@ COMMIT = (os.environ.get("DM_COMMIT") or "")[:7]
 HOST = os.environ.get("DM_HOST", "127.0.0.1")  # Docker sets 0.0.0.0 (publish the port to 127.0.0.1 only)
 PORT = int(os.environ.get("DM_PORT", "8765"))
 
-# Optional login (HTTP Basic auth). Set DM_PASSWORD whenever the app is reachable from other devices
-# (NAS, server). Use HTTPS in front of it (e.g. Synology reverse proxy) so the password isn't sent in clear.
+# Sign-in (see app/auth.py). Normally the admin password is set on first launch, using the setup code printed
+# in the log. DM_PASSWORD optionally fixes the password in config instead; DM_AUTH=off disables sign-in.
+AUTH_MODE = os.environ.get("DM_AUTH", "on").strip().lower()
 AUTH_USERNAME = os.environ.get("DM_USERNAME", "admin")
 AUTH_PASSWORD = os.environ.get("DM_PASSWORD") or None
 

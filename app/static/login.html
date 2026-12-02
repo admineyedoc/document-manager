@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6fde">
+  <meta name="apple-mobile-web-app-title" content="Documents">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign in · Document Manager</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='6' y='3' width='20' height='26' rx='3' fill='%232f6fde'/><rect x='10' y='10' width='12' height='2' fill='white'/><rect x='10' y='15' width='12' height='2' fill='white'/><rect x='10' y='20' width='8' height='2' fill='white'/></svg>">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect x="6" y="3" width="20" height="26" rx="3" fill="currentColor"/><rect x="10" y="10" width="12" height="2" fill="var(--panel)"/><rect x="10" y="15" width="12" height="2" fill="var(--panel)"/><rect x="10" y="20" width="8" height="2" fill="var(--panel)"/></svg>
+      <span>Document Manager</span>
+    </div>
+    <form class="card" id="login" novalidate>
+      <h1>Sign in</h1>
+      <div class="error" id="error" role="alert" hidden></div>
+      <label>Username
+        <input type="text" name="username" id="username" autocomplete="username" autocapitalize="none"
+               autocorrect="off" spellcheck="false" required>
+      </label>
+      <label>Password
+        <span class="pw">
+          <input type="password" name="password" id="password" autocomplete="current-password" required>
+          <button type="button" id="toggle" aria-label="Show password">Show</button>
+        </span>
+      </label>
+      <label class="check"><input type="checkbox" name="remember" id="remember" checked> Keep me signed in for 30 days</label>
+      <button class="submit" id="submit" type="submit">Sign in</button>
+    </form>
+    <div class="hint">Untick “Keep me signed in” on a shared computer.</div>
+    <details class="help">
+      <summary>Forgot your password?</summary>
+      <div>On the server, run<br><code>docker exec document-manager python -m app.auth reset</code><br>
+        (on a Synology you can instead open the container's terminal in Container Manager and run
+        <code>python -m app.auth reset</code>). It prints a setup code; reload this page to choose a new password.
+        If your compose file sets <code>DM_PASSWORD</code>, change it there instead.</div>
+    </details>
+  </main>
+  <script>
+    "use strict";
+    const form = document.getElementById("login");
+    const err = document.getElementById("error");
+    const btn = document.getElementById("submit");
+    const pw = document.getElementById("password");
+    const user = document.getElementById("username");
+
+    const last = localStorage.getItem("dm-username");
+    if (last) { user.value = last; pw.focus(); } else { user.focus(); }
+
+    document.getElementById("toggle").addEventListener("click", (e) => {
+      const show = pw.type === "password";
+      pw.type = show ? "text" : "password";
+      e.target.textContent = show ? "Hide" : "Show";
+      e.target.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      pw.focus();
+    });
+
+    function destination() {
+      const next = new URLSearchParams(location.search).get("next") || "/";
+      const safe = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+      return safe + location.hash;  // keeps #scan / #doc=… links working through sign-in
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      if (!user.value.trim() || !pw.value) {
+        err.textContent = "Enter your username and password.";
+        err.hidden = false;
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "Signing in…";
+      try {
+        const res = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: user.value.trim(), password: pw.value,
+                                 remember: document.getElementById("remember").checked }),
+        });
+        if (res.ok) {
+          localStorage.setItem("dm-username", user.value.trim());
+          location.replace(destination());
+          return;
+        }
+        let msg = "Sign-in failed.";
+        try { msg = (await res.json()).detail || msg; } catch {}
+        err.textContent = msg;
+        err.hidden = false;
+        pw.select();
+      } catch {
+        err.textContent = "Can't reach the server. Check your connection and try again.";
+        err.hidden = false;
+      }
+      btn.disabled = false;
+      btn.textContent = "Sign in";
+    });
+  </script>
+</body>
+</html>
