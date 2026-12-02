@@ -21,3 +21,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Python version jumps (3.14 -> 3.15) are done by hand, once all dependencies support the new version
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
