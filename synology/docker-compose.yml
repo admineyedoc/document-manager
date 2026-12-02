@@ -3,7 +3,7 @@
 # Before creating the project:
 #   1. Create shared folders/sub-folders, e.g.  /volume1/docker/document-manager/data
 #                                               /volume1/Scans   (your scanner saves here)
-#   2. Find your NAS user's IDs: SSH in and run `id` (e.g. uid=1026(bruce) gid=100(users)),
+#   2. Find your NAS user's IDs: SSH in and run `id` (e.g. uid=1026(yourname) gid=100(users)),
 #      and put them in "user:" below.
 #   3. Change DM_PASSWORD.
 services:

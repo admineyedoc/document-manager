@@ -27,6 +27,11 @@ jobs:
       - name: Smoke test (Tesseract OCR, no AI)
         run: docker exec dm python tests/smoke_test.py http://127.0.0.1:8765
 
+      - name: Backup snapshot + library check
+        run: |
+          docker exec dm python -m app.backup
+          docker exec dm python -m app.backup check
+
       - name: Login is enforced when DM_PASSWORD is set (Synology-style user id)
         run: |
           docker run -d --name dm-auth --user 1026:100 -e DM_PASSWORD=ci-secret -p 127.0.0.1:8766:8765 \

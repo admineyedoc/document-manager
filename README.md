@@ -29,6 +29,10 @@ See **[synology/README.md](synology/README.md)**. It covers Container Manager se
 access away from home with Tailscale (QuickConnect doesn't work for containers), and pointing your scanner at the NAS share.
 
 
+### Backup and restore
+See **[docs/MAINTENANCE.md](docs/MAINTENANCE.md)**: what to back up, nightly database snapshots (`python -m app.backup`),
+Synology Hyper Backup, and how to restore the whole library, the database, or a single document.
+
 ### Testing
 `python tests/smoke_test.py http://127.0.0.1:8765` uploads generated sample documents and checks the results.
 Run it against a test library, because it adds documents, e.g. `docker exec <container> python tests/smoke_test.py`; AI is switched off while it runs. GitHub Actions builds the Docker image and runs
@@ -154,9 +158,11 @@ app/extract.py    PDF text / OCR orchestration, thumbnails, straightening
 app/ocr.py        Tesseract OCR + orientation detection
 app/analyze.py    local classification & metadata rules, filename builder
 app/ai.py         Claude fallback (structured output)
+app/backup.py     database snapshots + library consistency check
 app/db.py         SQLite schema, FTS5 search, facets
 app/static/       single-page UI (no build step)
 tests/            end-to-end smoke test
+docs/             maintenance (backup/restore) guide
 synology/         Container Manager project + setup guide
 Dockerfile, docker-compose.yml, .github/workflows/docker.yml
 data/, inbox/     library and scanner inbox for docker compose (git-ignored)

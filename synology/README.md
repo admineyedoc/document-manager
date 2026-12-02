@@ -7,7 +7,8 @@ to see whether your model has Container Manager.
 ## 1. Prepare folders and your user ID
 
 1. **Create the folders.** In **File Station**, create:
-   - `docker/document-manager/data`: the library (database and filed documents). Include it in your Hyper Backup task.
+   - `docker/document-manager/data`: the library (database and filed documents). Back it up as described in
+     [docs/MAINTENANCE.md](../docs/MAINTENANCE.md).
    - A shared folder for scans, e.g. `Scans`. This is the scanner inbox.
 2. **Find your user and group IDs.** Enable SSH (Control Panel → Terminal & SNMP), SSH in and run `id`.
    You'll see something like `uid=1026(you) gid=100(users)`. You can disable SSH again afterwards.
