@@ -30,7 +30,8 @@ access away from home with Tailscale (QuickConnect doesn't work for containers),
 
 
 ### Backup and restore
-See **[docs/MAINTENANCE.md](docs/MAINTENANCE.md)**: what to back up, nightly database snapshots (`python -m app.backup`),
+In ⚙ Settings → **Backup**: daily database snapshots (on by default, at 02:00), "Back up now", a library check and
+snapshot downloads. See **[docs/MAINTENANCE.md](docs/MAINTENANCE.md)** for what to back up, scheduled snapshots,
 Synology Hyper Backup, and how to restore the whole library, the database, or a single document.
 
 ### Testing

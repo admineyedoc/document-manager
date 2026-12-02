@@ -472,9 +472,14 @@ async function openSettings() {
     w.last_error ? `<span class="bad">${esc(w.last_error)}</span>` : "",
   ].filter(Boolean).join(" · ");
   $("#settings-status").innerHTML = `
-    <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `✓ Local OCR: ${esc(s.ocr_engine)}` : "⚠ No local OCR engine — scanned documents need AI (install Tesseract)"}</div>
-    <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic credentials found" : "⚠ No Anthropic credentials — set ANTHROPIC_API_KEY or run <code>ant auth login</code>, then restart"}</div>
+    <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `✓ Local OCR: ${esc(s.ocr_engine)}` : "⚠ No local OCR engine — scanned documents need AI"}</div>
+    <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic credentials found" : "⚠ No Anthropic credentials — set ANTHROPIC_API_KEY in the container, then restart it"}</div>
     <div class="muted">Library: ${esc(s.data_dir)}</div>`;
+  form.backup_enabled.checked = s.backup.enabled;
+  form.backup_time.value = s.backup.time;
+  form.backup_keep.value = s.backup.keep;
+  $("#backup-check-result").hidden = true;
+  renderBackup(s.backup);
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}
   $("#settings").showModal();
 }
@@ -487,8 +492,65 @@ async function saveSettings(e) {
     body: JSON.stringify({
       ai_mode: form.querySelector("input[name=ai_mode]:checked").value, ai_model: form.ai_model.value,
       watch_enabled: form.watch_enabled.checked, watch_dir: form.watch_dir.value,
+      backup_enabled: form.backup_enabled.checked, backup_time: form.backup_time.value,
+      backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ,
     }),
   }).then(() => toast("Settings saved"), (err) => { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 8000 }); });
+}
+
+// ------------------------------------------------------------------ backup
+const BROWSER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fmtSize = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+
+function renderBackup(b) {
+  // The schedule runs in the zone saved with it; saving from this browser switches it to this browser's zone.
+  $("#backup-tz").textContent = b.timezone === BROWSER_TZ ? BROWSER_TZ : `${b.timezone} (saving switches to ${BROWSER_TZ})`;
+  const last = b.last;
+  $("#backup-status").innerHTML = [
+    last ? (last.ok ? `<span class="ok">✓ Last snapshot ${fmtWhen(last.at)}</span> · ${fmtSize(last.size)}`
+      : `<span class="bad">⚠ Last snapshot failed ${fmtWhen(last.at)}: ${esc(last.error)}</span>`) : "No snapshot yet",
+    b.enabled && b.next ? `next ${new Date(b.next) <= new Date() ? "within a minute" : fmtWhen(b.next)}` : (b.enabled ? "" : "schedule off"),
+  ].filter(Boolean).join(" · ");
+  const snaps = b.snapshots;
+  $("#backup-snapshots").hidden = !snaps.length;
+  $("#backup-snapshots summary").textContent = `${snaps.length} snapshot${snaps.length === 1 ? "" : "s"} in ${b.folder}`;
+  $("#backup-snapshots ul").innerHTML = snaps.map((x) =>
+    `<li><span>${fmtWhen(x.created)}</span><span class="muted">${fmtSize(x.size)}</span>
+      <a href="/api/backup/snapshots/${encodeURIComponent(x.name)}" download>Download</a></li>`).join("");
+}
+
+async function backupNow() {
+  const btn = $("#backup-now");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/backup/run", { method: "POST" });
+    renderBackup(r.backup);
+    if (r.result.ok) toast("Backup snapshot saved");
+    else toast("Backup failed: " + esc(r.result.error), { error: true, ttl: 8000 });
+  } catch (e) { toast("Backup failed: " + esc(e.message), { error: true, ttl: 8000 }); }
+  btn.disabled = false;
+}
+
+async function checkLibrary() {
+  const btn = $("#backup-check"), out = $("#backup-check-result");
+  btn.disabled = true;
+  out.hidden = false;
+  out.innerHTML = '<span class="spinner"></span> Checking…';
+  try {
+    const r = await api("/api/backup/check", { method: "POST" });
+    const list = (items, fmt) => `<ul>${items.slice(0, 10).map(fmt).join("")}${items.length > 10 ? `<li>… and ${items.length - 10} more</li>` : ""}</ul>`;
+    out.innerHTML = [
+      r.integrity === "ok" ? `<div class="ok">✓ Database OK · ${r.documents.toLocaleString()} documents</div>`
+        : `<div class="bad">⚠ Database damaged: ${esc(r.integrity)} — restore a snapshot (see docs/MAINTENANCE.md)</div>`,
+      r.missing.length ? `<div class="bad">⚠ ${r.missing.length} document file(s) missing — restore them from a backup:</div>`
+        + list(r.missing, (m) => `<li>#${m.id} ${esc(m.path)}</li>`) : "",
+      r.unknown.length ? `<div class="bad">⚠ ${r.unknown.length} file(s) not in the database — move them to the inbox's <i>Import as-is</i> folder:</div>`
+        + list(r.unknown, (p) => `<li>${esc(p)}</li>`) : "",
+      !r.missing.length && !r.unknown.length ? '<div class="ok">✓ Every document file is present and accounted for</div>' : "",
+    ].join("");
+  } catch (e) { out.innerHTML = `<span class="bad">Check failed: ${esc(e.message)}</span>`; }
+  btn.disabled = false;
 }
 
 // ------------------------------------------------------------------ wiring
@@ -611,6 +673,8 @@ function init() {
   $("#btn-settings").addEventListener("click", openSettings);
   $("#stats").addEventListener("click", (e) => { if (e.target.closest("#usage-card")) openSettings(); });
   $("#settings-form").addEventListener("submit", saveSettings);
+  $("#backup-now").addEventListener("click", backupNow);
+  $("#backup-check").addEventListener("click", checkLibrary);
 }
 
 function clearFilters() {

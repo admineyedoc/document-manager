@@ -219,6 +219,8 @@ label.radio { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; 
 dialog label { display: block; font-size: 12px; color: var(--muted); }
 dialog label input:not([type=radio]) { margin-top: 3px; color: var(--text); font-size: 14px; }
 label.radio span { color: var(--text); font-size: 14px; }
+label.radio input { width: auto; flex: none; margin: 3px 0 0; }
+fieldset { min-width: 0; }  /* default min-content lets long paths widen the dialog */
 .settings-status { font-size: 13px; margin-top: 12px; display: grid; gap: 4px; }
 .ok { color: var(--ok); } .bad { color: var(--warn); }
 
@@ -267,6 +269,20 @@ label.radio span { color: var(--text); font-size: 14px; }
 .watch-path { display: flex; gap: 6px; margin-bottom: 6px; }
 .watch-path input { flex: 1; min-width: 0; margin: 0 !important; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace !important; }
 .watch-box .small { margin-top: 4px; }
+#settings { max-height: 92vh; overflow-y: auto; }
+.backup-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 6px; }
+.backup-row label { width: auto; }
+.backup-row input[name=backup_time] { width: 140px; }
+.backup-row input[name=backup_keep] { width: 70px; }
+.backup-row #backup-tz { padding-bottom: 7px; }
+.backup-actions { display: flex; gap: 8px; margin: 8px 0 4px; flex-wrap: wrap; }
+#backup-check-result { margin: 6px 0; }
+#backup-check-result ul { margin: 2px 0 6px; padding-left: 18px; color: var(--muted); word-break: break-all; }
+#backup-snapshots { margin: 6px 0; }
+#backup-snapshots summary { cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
+.snap-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
+.snap-list li { display: flex; gap: 10px; padding: 3px 0; border-top: 1px solid var(--line); }
+.snap-list li span:first-child { flex: 1; }
 
 /* ---------- import menu / as-is ---------- */
 .split { position: relative; display: flex; }
@@ -334,3 +350,5 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .scan-add { display: flex; gap: 8px; flex-wrap: wrap; }
 .scan-add .btn { flex: 1; min-height: 44px; }
 .scan-dialog .form-actions .btn { min-height: 40px; }
+.settings-status { overflow-wrap: anywhere; }
+.snap-list a { color: var(--accent); }

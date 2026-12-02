@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, config, db, extract, ocr, processor, watcher
+from . import ai, analyze, backup, config, db, extract, ocr, processor, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -34,6 +34,7 @@ async def lifespan(_app):
     processor.recover(watcher.settings()[1])
     processor.resume_pending()
     watcher.start()
+    backup.start()
     yield
 
 
@@ -274,6 +275,10 @@ class Settings(BaseModel):
     ai_model: Optional[str] = None
     watch_enabled: Optional[bool] = None
     watch_dir: Optional[str] = None
+    backup_enabled: Optional[bool] = None
+    backup_time: Optional[str] = None
+    backup_keep: Optional[int] = None
+    backup_timezone: Optional[str] = None
 
 
 @app.get("/api/settings")
@@ -290,11 +295,16 @@ def get_settings():
         "queue": processor.queue_size(),
         "data_dir": str(config.DATA_DIR),
         "watch": watcher.status(),
+        "backup": backup.status(),
     }
 
 
 @app.put("/api/settings")
 def put_settings(body: Settings):
+    try:  # validate everything before saving anything
+        backup_values = backup.validate(body.backup_enabled, body.backup_time, body.backup_keep, body.backup_timezone)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     if body.ai_mode is not None:
         if body.ai_mode not in ("off", "auto", "always"):
             raise HTTPException(400, "ai_mode must be off, auto or always")
@@ -310,7 +320,27 @@ def put_settings(body: Settings):
     if body.watch_enabled is not None:
         db.set_setting("watch_enabled", "1" if body.watch_enabled else "0")
     watcher.wake()
+    if backup_values:
+        backup.save(backup_values)
     return get_settings()
+
+
+@app.post("/api/backup/run")
+def backup_run():
+    return {"result": backup.run_now("manual"), "backup": backup.status()}
+
+
+@app.post("/api/backup/check")
+def backup_check():
+    return backup.check()
+
+
+@app.get("/api/backup/snapshots/{name}")
+def backup_download(name: str):
+    path = backup.snapshot_path(name)
+    if not path:
+        raise HTTPException(404, "No such snapshot")
+    return FileResponse(path, media_type="application/vnd.sqlite3", filename=name)
 
 
 @app.get("/api/changes")

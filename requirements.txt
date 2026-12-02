@@ -5,4 +5,5 @@ pillow-heif==1.9.0
 pymupdf==2.2
 pytesseract==0.3.13
 python-multipart==0.0.34
+tzdata==2026.6  # time zones for the backup schedule, even where the OS has no zoneinfo
 uvicorn==0.55.0
