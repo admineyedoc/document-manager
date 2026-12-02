@@ -90,6 +90,9 @@ function renderList() {
   $("#btn-more").hidden = state.items.length >= state.total;
 }
 
+const ICON_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_DELETE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 001 1h8a1 1 0 001-1l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 function docCard(d) {
   const busy = d.status === "queued" || d.status === "processing";
   const typeLabel = state.types[d.doc_type] || "Document";
@@ -120,6 +123,10 @@ function docCard(d) {
     <div class="doc-right">
       <div class="amount">${money(d.amount)}</div>
       <div class="badges">${badges.join("")}</div>
+      <div class="doc-actions">
+        <a class="act" href="/api/documents/${d.id}/file" target="_blank" rel="noopener" title="Open file" aria-label="Open file: ${title}">${ICON_OPEN}</a>
+        ${busy ? "" : `<button type="button" class="act del" data-delete title="Delete" aria-label="Delete: ${title}">${ICON_DELETE}</button>`}
+      </div>
     </div>
   </article>`;
 }
@@ -438,12 +445,11 @@ async function reprocess(mode) {
   } catch (e) { toast(esc(e.message), { error: true, ttl: 8000 }); }
 }
 
-async function deleteDoc() {
-  const d = state.current;
-  if (!confirm(`Delete “${d.title || d.original_name}”? The file will be removed from the library.`)) return;
+async function deleteDoc(d = state.current) {
+  if (!d || !confirm(`Delete “${d.title || d.original_name}”? The file will be removed from the library.`)) return;
   try {
     await api(`/api/documents/${d.id}`, { method: "DELETE" });
-    closeDoc();
+    if (state.current?.id === d.id) closeDoc();
     toast("Deleted");
     refresh();
   } catch (e) { toast(esc(e.message), { error: true }); }
@@ -621,7 +627,13 @@ function init() {
 
   $("#list").addEventListener("click", (e) => {
     const card = e.target.closest(".doc");
-    if (card) openDoc(+card.dataset.id);
+    if (!card) return;
+    if (e.target.closest(".doc-actions a")) return;  // open file: the link opens a new tab, keep the list as is
+    if (e.target.closest("[data-delete]")) {
+      deleteDoc(state.items.find((d) => d.id === +card.dataset.id));
+      return;
+    }
+    openDoc(+card.dataset.id);
   });
   $("#d-close").addEventListener("click", closeDoc);
   $("#drawer-backdrop").addEventListener("click", closeDoc);
@@ -633,7 +645,7 @@ function init() {
   });
   $("#d-form").addEventListener("submit", saveDoc);
   $$("[data-reprocess]").forEach((b) => b.addEventListener("click", () => reprocess(b.dataset.reprocess)));
-  $("#d-delete").addEventListener("click", deleteDoc);
+  $("#d-delete").addEventListener("click", () => deleteDoc());
 
   let pickMode = "analyze";
   const menu = $("#upload-menu"), caret = $("#btn-upload-menu");

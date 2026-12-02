@@ -134,6 +134,20 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .badge.review { background: var(--warn-soft); color: var(--warn); }
 .badge.err { background: var(--warn-soft); color: var(--danger); }
 .badge.busy { background: var(--accent-soft); color: var(--accent); }
+/* Row actions: open file / delete. Shown on hover or keyboard focus; always shown on touch screens. */
+.doc-actions { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.doc:hover .doc-actions, .doc:focus-within .doc-actions { opacity: 1; }
+.act { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; border: 0;
+  background: transparent; color: var(--muted); cursor: pointer; padding: 0; }
+.act:hover, .act:focus-visible { background: var(--bg); color: var(--accent); }
+.act.del:hover, .act.del:focus-visible { color: var(--danger); }
+.doc-list[data-density="compact"] .doc-right { flex-direction: row; align-items: center; gap: 8px; }
+.doc-list[data-density="compact"] .doc-right .amount { order: 3; min-width: 80px; }
+.doc-list[data-density="compact"] .doc-right .doc-actions { order: 2; }
+@media (hover: none) {
+  .doc-actions { opacity: 1; }
+  .act { width: 36px; height: 36px; }
+}
 .spinner { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -157,7 +171,6 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .doc-list[data-density="compact"] .doc-title { font-size: 14px; margin-bottom: 0; }
 .doc-list[data-density="compact"] .doc-snippet { margin-top: 2px; -webkit-line-clamp: 1; font-size: 12px; }
 .doc-list[data-density="compact"] .doc-tags { display: none; }
-.doc-list[data-density="compact"] .doc-right { gap: 3px; }
 
 /* list: one line per document, no thumbnail, rows joined like a table */
 .doc-list[data-density="list"] { gap: 0; }

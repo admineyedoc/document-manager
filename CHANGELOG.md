@@ -9,6 +9,11 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
+### Added
+- **Open** and **Delete** buttons on each row of the document list (shown on hover; always visible on touch screens).
+
 ## [1.0.0] - 2026-12-01
 
 First release.
