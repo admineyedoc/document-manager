@@ -352,3 +352,4 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .scan-dialog .form-actions .btn { min-height: 40px; }
 .settings-status { overflow-wrap: anywhere; }
 .snap-list a { color: var(--accent); }
+.app-version { margin-right: auto; align-self: center; }

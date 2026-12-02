@@ -480,6 +480,7 @@ async function openSettings() {
   form.backup_keep.value = s.backup.keep;
   $("#backup-check-result").hidden = true;
   renderBackup(s.backup);
+  $("#app-version").textContent = `Document Manager ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}
   $("#settings").showModal();
 }

@@ -22,7 +22,17 @@ docker compose up -d --build      # http://127.0.0.1:8765
 > **Security:** without `DM_PASSWORD` the app has **no login**. That's why the compose file only publishes it on `127.0.0.1`.
 > To use it from other devices, set `DM_PASSWORD`, put HTTPS in front of it (reverse proxy), and don't expose it to the internet.
 
-A prebuilt multi-arch image (amd64 and arm64) is published to `ghcr.io/admineyedoc/document-manager:latest` on every push to `main`.
+Prebuilt multi-arch images (amd64 and arm64) are published to `ghcr.io/admineyedoc/document-manager`:
+
+| Tag | What it is |
+|---|---|
+| `:latest` | the newest release, recommended |
+| `:1` | the newest 1.x release; never jumps to a 2.0 that needs manual steps |
+| `:1.0.0` | exactly that release; use it to pin or roll back |
+| `:edge` | the current `main` branch; for testing, not for your library |
+
+Release notes are in [CHANGELOG.md](CHANGELOG.md) and on the GitHub Releases page. The running version is shown at the
+bottom of ⚙ Settings.
 
 ### Synology NAS
 See **[synology/README.md](synology/README.md)**. It covers Container Manager setup, user IDs, HTTPS through the DSM reverse proxy,
@@ -167,4 +177,9 @@ docs/             maintenance (backup/restore) guide
 synology/         Container Manager project + setup guide
 Dockerfile, docker-compose.yml, .github/workflows/docker.yml
 data/, inbox/     library and scanner inbox for docker compose (git-ignored)
+CHANGELOG.md      release notes; LICENSE (MIT)
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

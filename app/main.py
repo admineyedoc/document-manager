@@ -38,7 +38,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Document Manager", lifespan=lifespan)
+app = FastAPI(title="Document Manager", version=config.VERSION, lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -71,7 +71,7 @@ async def basic_auth(request, call_next):
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True}
+    return {"ok": True, "version": config.VERSION, "commit": config.COMMIT}
 
 
 def _doc_or_404(doc_id: int, with_content=False) -> dict:
@@ -296,6 +296,8 @@ def get_settings():
         "data_dir": str(config.DATA_DIR),
         "watch": watcher.status(),
         "backup": backup.status(),
+        "version": config.VERSION,
+        "commit": config.COMMIT,
     }
 
 

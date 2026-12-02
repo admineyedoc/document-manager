@@ -15,7 +15,15 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY tests ./tests
 
-ENV PYTHONUNBUFFERED=1 \
+# Stamped by CI: release version ("1.2.3") or "edge", and the git commit
+ARG DM_VERSION=dev
+ARG DM_COMMIT=
+LABEL org.opencontainers.image.version="${DM_VERSION}" \
+      org.opencontainers.image.revision="${DM_COMMIT}"
+
+ENV DM_VERSION=${DM_VERSION} \
+    DM_COMMIT=${DM_COMMIT} \
+    PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     DM_HOST=0.0.0.0 \
     DM_PORT=8765 \

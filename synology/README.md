@@ -76,13 +76,20 @@ alone. Synology's own folders (`@eaDir` thumbnails, `#recycle`) and hidden folde
 
 ## Updating
 
-The image is rebuilt on every push to `main`, after the tests pass. To update:
+`:latest` is the newest **release**. Releases are listed, with what changed, on the project's GitHub **Releases** page and in
+[CHANGELOG.md](../CHANGELOG.md). The installed version is shown at the bottom of ⚙ Settings. To update:
 - **Container Manager:** **Project → document-manager → Stop**, then **Image → ghcr.io/admineyedoc/document-manager →
   Update** (or delete the image and pull it again), then start the project.
   Menu names vary a little between DSM versions.
 - **Over SSH:** `cd /volume1/docker/document-manager && sudo docker compose pull && sudo docker compose up -d`
 
-Your library lives in the data folder and survives updates.
+Your library lives in the data folder and survives updates. Press **Back up now** in ⚙ Settings → Backup first.
+
+**Choosing the image tag:**
+- **`:latest`:** recommended; always the newest release.
+- **`:1`:** stays on 1.x. A 2.0 release may need manual steps, so you choose when to switch.
+- **`:1.0.0`:** pinned to one release. To roll back after a bad update, set the previous version in the compose `image:`
+  line and rebuild the project.
 
 ## Performance
 

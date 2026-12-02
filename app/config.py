@@ -9,6 +9,10 @@ INCOMING_DIR = DATA_DIR / "incoming"  # uploads waiting to be processed
 THUMBS_DIR = DATA_DIR / "thumbs"
 DB_PATH = DATA_DIR / "documents.db"
 
+# Set at image build time by CI: "1.2.3" for a release, "edge" for a main-branch build; "dev" when run from source.
+VERSION = os.environ.get("DM_VERSION") or "dev"
+COMMIT = (os.environ.get("DM_COMMIT") or "")[:7]
+
 HOST = os.environ.get("DM_HOST", "127.0.0.1")  # Docker sets 0.0.0.0 (publish the port to 127.0.0.1 only)
 PORT = int(os.environ.get("DM_PORT", "8765"))
 
