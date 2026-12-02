@@ -1,5 +1,5 @@
 # Document Manager — Linux container with Tesseract OCR (English + French + orientation detection)
-FROM python:3.14-slim
+FROM python:3.15-slim
 LABEL org.opencontainers.image.source="https://github.com/admineyedoc/document-manager" \
       org.opencontainers.image.description="Local-first document ingestion, renaming and search"
 
