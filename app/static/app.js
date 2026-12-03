@@ -287,14 +287,32 @@ async function uploadFiles(files, mode = "analyze") {
 }
 
 // ------------------------------------------------------------------ camera scan (phones)
-const scan = { pages: [] };  // [{ file, url }]
+// Each photo goes to the server, which finds the page (OpenCV, local). The person can adjust the corners and pick a
+// filter; saving flattens, cleans up and combines the pages into one PDF. With HTTPS, a live camera view outlines
+// the page and can take the picture by itself when the phone is held still.
+const FILTERS = [["document", "Document"], ["gray", "Gray"], ["color", "Color"], ["photo", "Photo"]];
+const FULL_PAGE = [[0, 0], [1, 0], [1, 1], [0, 1]];
+const scan = {
+  pages: [],  // [{ key, file, src, token, corners, auto, found, filter, rotate, w, h, status: busy|ready|error, error }]
+  filter: localStorage.getItem("scanFilter") || "document",
+  queue: Promise.resolve(),
+  nextKey: 1,
+};
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
+const cornerParam = (c) => c.flat().map((v) => v.toFixed(4)).join(",");
+const previewUrl = (p, size = 480) =>
+  `/api/scan/pages/${p.token}/preview?c=${cornerParam(p.corners)}&filter=${p.filter}&rotate=${p.rotate}&size=${size}`;
 
 function openScan(takePhotoNow) {
   const dlg = $("#scan-dialog");
   if (!dlg.open) dlg.showModal();
   renderScan();
-  if (takePhotoNow) $("#camera-input").click();  // must run inside the tap that opened the sheet
+  if (takePhotoNow) takePhoto();  // must run inside the tap that opened the sheet
+}
+
+function takePhoto() {
+  if (liveSupported()) openLive();
+  else $("#camera-input").click();
 }
 
 function renderScan() {
@@ -302,31 +320,73 @@ function renderScan() {
   $("#scan-count").textContent = n ? `${n} page${n > 1 ? "s" : ""}` : "";
   $("#scan-take-label").textContent = n ? "Add page" : "Take photo";
   $("#scan-save").disabled = !n;
+  $$("#scan-default-filter button").forEach((b) => b.classList.toggle("on", b.dataset.filter === scan.filter));
   $("#scan-pages").innerHTML = n ? scan.pages.map((p, i) => `
-    <figure class="scan-page">
-      <img src="${p.url}" alt="Page ${i + 1}">
+    <figure class="scan-page ${p.status}" data-edit="${i}">
+      ${p.status === "ready" ? `<img src="${previewUrl(p)}" alt="Page ${i + 1}">` : `<img src="${p.src}" alt="Page ${i + 1}" class="raw">`}
+      ${p.status === "busy" ? '<span class="scan-state"><span class="spinner"></span></span>' : ""}
+      ${p.status === "error" ? `<span class="scan-state err" title="${esc(p.error)}">Tap to retry</span>` : ""}
+      ${p.status === "ready" && !p.found ? '<span class="scan-flag" title="No page edges found — tap to set the corners">Check</span>' : ""}
       <figcaption>${i + 1}</figcaption>
       <button type="button" class="scan-x" data-remove="${i}" aria-label="Remove page ${i + 1}">✕</button>
       ${i > 0 ? `<button type="button" class="scan-left" data-left="${i}" aria-label="Move page ${i + 1} earlier">◀</button>` : ""}
     </figure>`).join("")
     : `<div class="scan-empty">No pages yet</div>`;
+  renderLiveCount();
 }
 
-function addScanPages(files) {
-  for (const f of files) if (f.type.startsWith("image/") || /\.(heic|heif)$/i.test(f.name)) scan.pages.push({ file: f, url: URL.createObjectURL(f) });
+function addScanPages(files, hint) {
+  for (const f of files) {
+    if (!(f.type.startsWith("image/") || /\.(heic|heif)$/i.test(f.name))) continue;
+    const p = { key: scan.nextKey++, file: f, src: URL.createObjectURL(f), filter: scan.filter, rotate: 0,
+                corners: FULL_PAGE, status: "busy", hint };
+    scan.pages.push(p);
+    detectPage(p);
+  }
   renderScan();
 }
 
+function detectPage(p) {
+  p.status = "busy";
+  const done = scan.queue.then(async () => {
+    if (!scan.pages.includes(p)) return;
+    try {
+      const small = await shrinkPhoto(p.file);
+      if (small !== p.file) { URL.revokeObjectURL(p.src); p.file = small; p.src = URL.createObjectURL(small); }
+      const fd = new FormData();
+      fd.append("file", p.file, p.file.name);
+      const r = await api("/api/scan/pages", { method: "POST", body: fd });
+      if (!scan.pages.includes(p)) { discardToken(r.token); return; }
+      Object.assign(p, { token: r.token, w: r.width, h: r.height, found: r.found, status: "ready" });
+      // a live-camera outline is a better guess than "the whole photo" when the full-size photo found nothing
+      p.auto = r.found || !p.hint ? r.corners : p.hint;
+      p.found = r.found || !!p.hint;
+      p.corners = p.auto;
+    } catch (e) {
+      p.status = "error";
+      p.error = e.message;
+    }
+    renderScan();
+  });
+  scan.queue = done.catch(() => {});
+  return done;
+}
+
+function discardToken(token) {
+  if (token) fetch(`/api/scan/pages/${token}`, { method: "DELETE" }).catch(() => {});
+}
+
 function clearScan() {
-  scan.pages.forEach((p) => URL.revokeObjectURL(p.url));
+  scan.pages.forEach((p) => { URL.revokeObjectURL(p.src); discardToken(p.token); });
   scan.pages = [];
 }
 
-async function shrinkPhoto(file, max = 2400, quality = 0.85) {
-  // Phone photos are 3–8 MB; ~2400px JPEG keeps OCR quality and uploads fast. Falls back to the original.
+async function shrinkPhoto(file, max = 3000, quality = 0.9) {
+  // Phone photos are 3–8 MB; ~3000px JPEG keeps OCR quality and uploads fast. Falls back to the original.
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k === 1 && file.type === "image/jpeg") { bmp.close?.(); return file; }
     const c = document.createElement("canvas");
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
@@ -341,15 +401,15 @@ async function saveScan() {
   btn.disabled = true;
   btn.textContent = "Saving…";
   try {
-    const fd = new FormData();
-    for (const p of scan.pages) {
-      const f = await shrinkPhoto(p.file);
-      fd.append("files", f, f.name === "page.jpg" ? "page.jpg" : p.file.name);
-    }
-    const r = (await api("/api/upload?combine=true", { method: "POST", body: fd })).results[0];
+    await scan.queue;
+    const bad = scan.pages.findIndex((p) => p.status !== "ready");
+    if (bad >= 0) throw new Error(`page ${bad + 1} couldn't be read — tap it to retry, or remove it`);
+    const body = { pages: scan.pages.map((p) => ({ token: p.token, corners: p.corners, filter: p.filter, rotate: p.rotate })) };
+    const r = await api("/api/scan/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (r.error) throw new Error(r.error);
+    scan.pages.forEach((p) => URL.revokeObjectURL(p.src));
+    scan.pages = [];  // the server already removed the photos
     $("#scan-dialog").close();
-    clearScan();
     toast(r.duplicate ? "That scan is already in the library" : `Saved ${r.pages}-page scan. Reading it now…`);
     state.sort = state.q ? state.sort : "added_desc";
     $("#sort").value = state.sort;
@@ -362,17 +422,324 @@ async function saveScan() {
   }
 }
 
+// ---------- corner editor
+const crop = { page: null, corners: null, filter: "document", rotate: 0, drag: -1, preview: false };
+
+function openCrop(p) {
+  Object.assign(crop, { page: p, corners: p.corners.map((c) => [...c]), filter: p.filter, rotate: p.rotate, drag: -1, preview: false });
+  const img = $("#crop-img");
+  img.src = p.src;
+  $("#crop-title").textContent = `Page ${scan.pages.indexOf(p) + 1}`;
+  $("#crop-dialog").showModal();
+  renderCropTools();
+  if (img.complete && img.naturalWidth) layoutCrop(); else img.onload = layoutCrop;
+}
+
+function renderCropTools() {
+  $$("#crop-filter button").forEach((b) => b.classList.toggle("on", b.dataset.filter === crop.filter));
+  $("#crop-rotation").textContent = crop.rotate ? `${crop.rotate}°` : "";
+  $("#crop-preview").textContent = crop.preview ? "Edit corners" : "Preview";
+  $("#crop-auto").disabled = crop.preview;
+  $("#crop-full").disabled = crop.preview;
+  $("#crop-box").hidden = crop.preview;
+  const res = $("#crop-result");
+  res.hidden = !crop.preview;
+  if (crop.preview) {
+    res.src = previewUrl({ ...crop.page, corners: crop.corners, filter: crop.filter, rotate: crop.rotate }, 1400);
+  }
+  $("#crop-hint").textContent = crop.preview ? "This is how the page will be saved."
+    : "Drag the corners onto the page's corners.";
+}
+
+function layoutCrop() {
+  const img = $("#crop-img"), stage = $("#crop-stage"), box = $("#crop-box");
+  if (!img.naturalWidth) return;
+  const k = Math.min(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight);
+  box.style.width = `${Math.floor(img.naturalWidth * k)}px`;
+  box.style.height = `${Math.floor(img.naturalHeight * k)}px`;
+  drawCrop();
+}
+
+function drawCrop() {
+  const box = $("#crop-box"), w = box.clientWidth, h = box.clientHeight;
+  const pts = crop.corners.map(([x, y]) => [x * w, y * h]);
+  $("#crop-svg").setAttribute("viewBox", `-20 -20 ${w + 40} ${h + 40}`);  // the svg overhangs the photo by 20px so corner handles can be grabbed at the edges
+  $("#crop-svg").innerHTML = `
+    <path class="crop-shade" fill-rule="evenodd" d="M0 0H${w}V${h}H0Z M${pts.map((p) => p.join(" ")).join(" L")}Z"/>
+    <polygon class="crop-line" points="${pts.map((p) => p.join(",")).join(" ")}"/>
+    ${pts.map(([x, y], i) => `<circle class="crop-handle${crop.drag === i ? " active" : ""}" cx="${x}" cy="${y}" r="13"/>`).join("")}`;
+}
+
+function cropPoint(e) {
+  const r = $("#crop-box").getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)), r];
+}
+
+function drawLoupe(i) {
+  const loupe = $("#crop-loupe"), img = $("#crop-img");
+  if (i < 0) { loupe.hidden = true; return; }
+  const [x, y] = crop.corners[i], S = loupe.width, zoom = 3;
+  const box = $("#crop-box"), scale = img.naturalWidth / box.clientWidth;
+  const src = (S / zoom) * scale;
+  const ctx = loupe.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, S, S);
+  ctx.drawImage(img, x * img.naturalWidth - src / 2, y * img.naturalHeight - src / 2, src, src, 0, 0, S, S);
+  ctx.strokeStyle = "#2f6fde"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(S / 2, 0); ctx.lineTo(S / 2, S); ctx.moveTo(0, S / 2); ctx.lineTo(S, S / 2); ctx.stroke();
+  // keep the loupe away from the finger
+  loupe.classList.toggle("right", x < 0.5 && y < 0.35);
+  loupe.hidden = false;
+}
+
+function closeCrop(apply) {
+  const p = crop.page;
+  if (apply && p && scan.pages.includes(p)) {
+    Object.assign(p, { corners: crop.corners, filter: crop.filter, rotate: crop.rotate, found: true });
+    renderScan();
+  }
+  crop.page = null;
+  $("#crop-loupe").hidden = true;
+  $("#crop-dialog").close();
+}
+
+function initCrop() {
+  const svg = $("#crop-svg");
+  svg.addEventListener("pointerdown", (e) => {
+    const [x, y, r] = cropPoint(e);
+    let best = -1, dist = Infinity;
+    crop.corners.forEach(([cx, cy], i) => {
+      const d = Math.hypot((cx - x) * r.width, (cy - y) * r.height);
+      if (d < dist) { dist = d; best = i; }
+    });
+    if (dist > 48) return;
+    crop.drag = best;
+    crop.grab = [crop.corners[best][0] - x, crop.corners[best][1] - y];  // no jump when grabbing off-centre
+    svg.setPointerCapture(e.pointerId);
+    drawCrop(); drawLoupe(best);
+    e.preventDefault();
+  });
+  svg.addEventListener("pointermove", (e) => {
+    if (crop.drag < 0) return;
+    const [x, y] = cropPoint(e);
+    crop.corners[crop.drag] = [Math.min(1, Math.max(0, x + crop.grab[0])), Math.min(1, Math.max(0, y + crop.grab[1]))];
+    drawCrop(); drawLoupe(crop.drag);
+  });
+  const end = () => { crop.drag = -1; drawCrop(); drawLoupe(-1); };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  $("#crop-filter").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-filter]");
+    if (!b) return;
+    crop.filter = b.dataset.filter;
+    renderCropTools();
+  });
+  $("#crop-rotate").addEventListener("click", () => { crop.rotate = (crop.rotate + 90) % 360; renderCropTools(); });
+  $("#crop-auto").addEventListener("click", () => { crop.corners = crop.page.auto.map((c) => [...c]); drawCrop(); });
+  $("#crop-full").addEventListener("click", () => { crop.corners = FULL_PAGE.map((c) => [...c]); drawCrop(); });
+  $("#crop-preview").addEventListener("click", () => { crop.preview = !crop.preview; renderCropTools(); });
+  $("#crop-done").addEventListener("click", () => closeCrop(true));
+  $("#crop-cancel").addEventListener("click", () => closeCrop(false));
+  $("#crop-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeCrop(false); });
+  window.addEventListener("resize", () => { if ($("#crop-dialog").open) layoutCrop(); });
+}
+
+// ---------- live camera
+const live = { stream: null, timer: 0, busy: false, corners: null, last: null, stable: 0, armed: true, shot: null,
+               auto: localStorage.getItem("scanAuto") !== "off", capturing: false };
+const liveSupported = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+const quadDelta = (a, b) => (a && b) ? Math.max(...a.flatMap((p, i) => [Math.abs(p[0] - b[i][0]), Math.abs(p[1] - b[i][1])])) : 1;
+
+async function openLive() {
+  const dlg = $("#live-dialog");
+  if (!dlg.open) dlg.showModal();
+  Object.assign(live, { corners: null, last: null, stable: 0, armed: true, shot: null });
+  $("#live-error").hidden = true;
+  renderLiveCount(); renderLiveAuto(); liveHint("Starting camera…");
+  try {
+    live.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+    });
+  } catch (e) {
+    liveHint("");
+    $("#live-error-msg").textContent = e.name === "NotAllowedError"
+      ? "Camera access was blocked. Allow it in the browser's site settings, or use the camera app."
+      : `The camera couldn't start (${e.message || e.name}).`;
+    $("#live-error").hidden = false;
+    return;
+  }
+  if (!dlg.open) { stopLive(); return; }  // closed while the permission prompt was up
+  const video = $("#live-video");
+  video.srcObject = live.stream;
+  await video.play().catch(() => {});
+  liveHint("Point the camera at a page");
+  liveLoop();
+}
+
+function stopLive() {
+  clearTimeout(live.timer);
+  live.stream?.getTracks().forEach((t) => t.stop());
+  live.stream = null;
+  $("#live-video").srcObject = null;
+}
+
+function closeLive() {
+  stopLive();
+  $("#live-dialog").close();
+}
+
+function liveHint(text) { $("#live-hint").textContent = text; $("#live-hint").hidden = !text; }
+
+function renderLiveAuto() {
+  const b = $("#live-auto");
+  b.textContent = live.auto ? "Auto ✓" : "Auto off";
+  b.classList.toggle("on", live.auto);
+}
+
+function renderLiveCount() {
+  if (!$("#live-dialog")?.open) return;
+  const n = scan.pages.length, last = scan.pages[n - 1];
+  $("#live-done").textContent = n ? `Done (${n})` : "Done";
+  const t = $("#live-thumb");
+  t.style.visibility = last ? "visible" : "hidden";
+  if (last) {
+    const src = last.status === "ready" ? previewUrl(last, 200) : last.src;
+    if (t.getAttribute("src") !== src) t.src = src;
+  }
+}
+
+function videoRect() {
+  const v = $("#live-video"), vw = v.videoWidth, vh = v.videoHeight;
+  const k = Math.min(v.clientWidth / vw, v.clientHeight / vh);
+  return { x: (v.clientWidth - vw * k) / 2, y: (v.clientHeight - vh * k) / 2, w: vw * k, h: vh * k };
+}
+
+function drawLive() {
+  const svg = $("#live-svg"), v = $("#live-video");
+  svg.setAttribute("viewBox", `0 0 ${v.clientWidth} ${v.clientHeight}`);
+  if (!live.corners || !v.videoWidth) { svg.innerHTML = ""; return; }
+  const r = videoRect();
+  const pts = live.corners.map(([x, y]) => `${r.x + x * r.w},${r.y + y * r.h}`).join(" ");
+  const ready = live.stable >= 2;
+  svg.innerHTML = `<polygon class="live-quad${ready ? " ready" : ""}" points="${pts}"/>`;
+}
+
+function liveLoop() {
+  if (!live.stream) return;
+  live.timer = setTimeout(async () => {
+    const v = $("#live-video");
+    if (!live.stream) return;
+    if (!v.videoWidth || live.capturing || document.hidden) { liveLoop(); return; }
+    try {
+      const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.7));
+      const fd = new FormData();
+      fd.append("file", blob, "frame.jpg");
+      const r = await api("/api/scan/locate", { method: "POST", body: fd });
+      if (!live.stream) return;
+      onLiveDetection(r.found ? r.corners : null);
+    } catch { /* a dropped frame isn't worth reporting; keep going */ }
+    liveLoop();
+  }, 120);
+}
+
+function onLiveDetection(corners) {
+  if (!corners) {
+    live.corners = null; live.last = null; live.stable = 0; live.armed = true;
+    liveHint("Point the camera at a page");
+    drawLive();
+    return;
+  }
+  live.stable = quadDelta(corners, live.last) < 0.02 ? live.stable + 1 : 0;
+  live.last = corners;
+  // smooth the outline so it doesn't jitter
+  live.corners = live.corners ? corners.map((p, i) => [0.5 * p[0] + 0.5 * live.corners[i][0], 0.5 * p[1] + 0.5 * live.corners[i][1]]) : corners;
+  if (!live.armed && quadDelta(corners, live.shot) > 0.08) live.armed = true;  // moved on to another page
+  drawLive();
+  if (!live.armed) liveHint("Got it — next page, or tap Done");
+  else if (live.auto) {
+    liveHint(live.stable >= 2 ? "Hold still…" : "Hold steady over the page");
+    if (live.stable >= 3) captureLive();
+  } else liveHint("Tap the shutter");
+}
+
+async function captureLive() {
+  const v = $("#live-video");
+  if (!v.videoWidth || live.capturing) return;
+  live.capturing = true;
+  try {
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0);
+    const flash = $("#live-flash");
+    flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
+    navigator.vibrate?.(30);
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+    if (!blob) throw new Error("no image");
+    live.shot = live.last; live.armed = false; live.stable = 0;
+    addScanPages([new File([blob], "page.jpg", { type: "image/jpeg" })], live.last || undefined);
+    liveHint("Got it — next page, or tap Done");
+  } catch (e) {
+    toast("Couldn't take the photo: " + esc(e.message), { error: true });
+  } finally {
+    live.capturing = false;
+  }
+}
+
+function initLive() {
+  $("#live-shutter").addEventListener("click", captureLive);
+  $("#live-done").addEventListener("click", closeLive);
+  $("#live-auto").addEventListener("click", () => {
+    live.auto = !live.auto;
+    localStorage.setItem("scanAuto", live.auto ? "on" : "off");
+    live.armed = true; live.stable = 0;
+    renderLiveAuto();
+  });
+  const useApp = () => { closeLive(); $("#camera-input").click(); };
+  $("#live-app").addEventListener("click", useApp);
+  $("#live-error-app").addEventListener("click", useApp);
+  $("#live-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeLive(); });
+  $("#live-video").addEventListener("loadedmetadata", drawLive);
+  window.addEventListener("resize", () => { if ($("#live-dialog").open) drawLive(); });
+  document.addEventListener("visibilitychange", () => {
+    // iOS stops the camera when the app is in the background; restart it on return
+    if (!document.hidden && $("#live-dialog").open && live.stream && !live.stream.active) { stopLive(); openLive(); }
+  });
+}
+
 function initScan() {
+  initCrop();
+  initLive();
   $("#btn-camera").addEventListener("click", () => openScan(true));
-  $("#scan-take").addEventListener("click", () => $("#camera-input").click());
+  $("#scan-take").addEventListener("click", takePhoto);
   $("#scan-photos").addEventListener("click", () => $("#photos-input").click());
   $("#camera-input").addEventListener("change", (e) => { addScanPages(e.target.files); e.target.value = ""; });
   $("#photos-input").addEventListener("change", (e) => { addScanPages(e.target.files); e.target.value = ""; });
+  $("#scan-default-filter").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-filter]");
+    if (!b) return;
+    scan.filter = b.dataset.filter;
+    localStorage.setItem("scanFilter", scan.filter);
+    scan.pages.forEach((p) => { p.filter = scan.filter; });  // applies to all pages; adjust single pages by tapping them
+    renderScan();
+  });
   $("#scan-pages").addEventListener("click", (e) => {
-    const rm = e.target.closest("[data-remove]"), left = e.target.closest("[data-left]");
-    if (rm) { const [p] = scan.pages.splice(+rm.dataset.remove, 1); URL.revokeObjectURL(p.url); }
-    else if (left) { const i = +left.dataset.left; [scan.pages[i - 1], scan.pages[i]] = [scan.pages[i], scan.pages[i - 1]]; }
-    else return;
+    const rm = e.target.closest("[data-remove]"), left = e.target.closest("[data-left]"), edit = e.target.closest("[data-edit]");
+    if (rm) {
+      const [p] = scan.pages.splice(+rm.dataset.remove, 1);
+      URL.revokeObjectURL(p.src); discardToken(p.token);
+    } else if (left) {
+      const i = +left.dataset.left;
+      [scan.pages[i - 1], scan.pages[i]] = [scan.pages[i], scan.pages[i - 1]];
+    } else if (edit) {
+      const p = scan.pages[+edit.dataset.edit];
+      if (p.status === "error") detectPage(p);
+      else if (p.status === "ready") openCrop(p);
+      else return;
+    } else return;
     renderScan();
   });
   $("#scan-save").addEventListener("click", saveScan);

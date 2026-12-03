@@ -120,14 +120,26 @@ renames it. *Restore as-is* puts the original name back.
 ## Scanning with a phone camera
 
 Open the app in your phone's browser and tap the **camera** button. You can also use **Add documents ▾ → Scan with camera…**.
-1. **Take a photo of each page.** You can also add pictures from the phone's photo library, then reorder or remove pages.
-2. **Tap Save document.** The pages become **one PDF**, which is read, straightened, renamed and filed like any other document.
 
-Photos are shrunk to about 2400px on the phone before uploading, which keeps it fast without hurting OCR.
-To jump straight to the camera, bookmark or add **`http://<server>:8765/#scan`** to your Home Screen.
+1. **Point the camera at a page.** A blue outline follows the page and turns green when it's steady. With **Auto ✓**
+   the picture is taken by itself. Otherwise tap the shutter. Move to the next page and repeat, then tap **Done**.
+2. **Check the pages.** Each page is found, straightened and cropped automatically. A page marked **Check** had no
+   clear edges, so the whole photo is used. **Tap a page** to drag its corners (a magnifier shows the exact spot),
+   rotate it, or preview the result. You can also add pictures from the photo library, and reorder or remove pages.
+3. **Pick a look:** **Document** (white paper, black text; best for OCR and smallest), **Gray**, **Color** (paper
+   whitened, colours kept) or **Photo** (untouched). The choice applies to all pages and is remembered. You can
+   change single pages in the page editor.
+4. **Tap Save document.** The pages become **one PDF**, which is read, renamed and filed like any other document.
 
-Your phone has to reach the server over the network, so publish the port on your network
-(the Synology setup already does).
+Page detection and clean-up run on the server with OpenCV. Nothing leaves your network. Photos waiting to be saved
+are kept in `scans/` in the data folder and deleted after a day.
+
+**The live camera view needs HTTPS** (browsers only allow it on secure pages), so it works through your Cloudflare
+address. On a plain `http://` LAN address, the camera button opens the phone's camera app instead. Auto-crop and
+everything else still work. The live view captures video frames, which are a little less sharp than the camera
+app's photos. For fine print, tap **Camera app** at the top of the live view.
+
+To jump straight to the camera, bookmark or add **`/#scan`** on your server to your Home Screen.
 
 ## Searching
 

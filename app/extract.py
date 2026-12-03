@@ -153,7 +153,8 @@ def images_to_pdf(paths: list[Path], out: Path, page_width_pt: float = 612.0):
     try:
         for p in paths:
             with Image.open(p) as im:
-                img = ImageOps.exif_transpose(im).convert("RGB")
+                img = ImageOps.exif_transpose(im)
+                img = img.convert("L") if img.mode in ("L", "LA", "1") else img.convert("RGB")  # keep grayscale small
             img.thumbnail((3000, 3000))
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=85, optimize=True)

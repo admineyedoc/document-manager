@@ -67,6 +67,26 @@ def png_of(doc, rotate=0) -> bytes:
     return b.getvalue()
 
 
+def camera_photo(doc) -> bytes:
+    """A phone-style photo of a page: tilted, smaller than the frame, on a dark textured table."""
+    page = Image.open(io.BytesIO(png_of(doc))).convert("RGB")
+    page = page.convert("RGBA").rotate(7, expand=True, resample=Image.BICUBIC)
+    table = Image.effect_noise((int(page.width * 1.35), int(page.height * 1.3)), 40).convert("RGB")
+    table = Image.blend(table, Image.new("RGB", table.size, (60, 48, 40)), 0.6)
+    table.paste(page, ((table.width - page.width) // 2, (table.height - page.height) // 2), page)
+    b = io.BytesIO()
+    table.save(b, format="JPEG", quality=90)
+    return b.getvalue()
+
+
+def post_file(path, name, data):
+    boundary = uuid.uuid4().hex
+    body = b"".join([f"--{boundary}\r\n".encode(),
+                     f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n'.encode(),
+                     b"Content-Type: image/jpeg\r\n\r\n", data, f"\r\n--{boundary}--\r\n".encode()])
+    return call("POST", path, body, {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+
+
 def main():
     settings = call("GET", "/api/settings")
     print("Server:", BASE, "| OCR:", settings.get("ocr_engine"), "| AI mode:", settings["ai_mode"])
@@ -93,6 +113,16 @@ def main():
         results = upload({f"scan_{RUN}.pdf": invoice.tobytes(), f"IMG_{RUN}.png": png_of(bank),
                           f"sideways_{RUN}.png": png_of(w2, rotate=90)})
         results += upload({f"2024-06-15_Chase_Statement_{RUN}.pdf": asis.tobytes()}, mode="asis")
+        # camera scan: find the page in a tilted photo, flatten + clean it up, save as a PDF
+        bill = pdf([(20, "Bluewater Electric Co"), (16, "INVOICE"), (11, f"Invoice Number: C{RUN}"),
+                    (11, "Invoice Date: 04/02/2026"), (11, "Service: panel inspection"),
+                    (12, "Amount Due: $212.40"), (10, "Thank you for your business")])
+        photo = post_file("/api/scan/pages", "IMG_0001.jpg", camera_photo(bill))
+        located = post_file("/api/scan/locate", "frame.jpg", camera_photo(bill))
+        saved = call("POST", "/api/scan/save", json.dumps({"pages": [
+            {"token": photo["token"], "corners": photo["corners"], "filter": "document", "rotate": 0}]}).encode(),
+            {"Content-Type": "application/json"})
+        results.append({**saved, "file": "camera_" + saved.get("file", "")})
         ids = {r["file"].split("_")[0]: r["id"] for r in results}
         assert all("id" in r for r in results), results
 
@@ -115,6 +145,10 @@ def main():
             ("as-is import keeps name", docs["2024-06-15"]["stored_name"] == f"2024-06-15_Chase_Statement_{RUN}.pdf"
              and docs["2024-06-15"]["import_mode"] == "asis"),
             ("as-is uses PDF metadata", docs["2024-06-15"]["title"] == "Chase Sapphire statement June 2024"),
+            ("camera scan: page found in photo", photo["found"] and located["found"]
+             and 0.04 < photo["corners"][0][0] < 0.3 and 0.6 < photo["corners"][2][0] < 0.96),
+            ("camera scan: saved, read and renamed", docs["camera"]["pages"] == 1
+             and docs["camera"]["doc_date"] == "2026-04-02" and docs["camera"]["amount"] == 212.40),
             ("full-text search finds OCR text", call("GET", "/api/documents?q=everyday%20checking")["total"] >= 1),
             ("no AI was used", not any(d["ai_used"] for d in docs.values())),
         ]

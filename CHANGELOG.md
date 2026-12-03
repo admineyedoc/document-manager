@@ -9,6 +9,22 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-03
+
+### Added
+- **Camera scans find, straighten and crop the page.** Each photo is checked on the server (OpenCV, local). The page
+  is cut out along its edges, flattened to a rectangle, and shadows and uneven light are removed.
+- **Page editor:** tap a scanned page to drag its four corners (with a magnifier), rotate it, reset to the detected
+  outline or the whole photo, and preview the saved result.
+- **Looks:** Document (white paper, black text), Gray, Color or Photo, for all pages or one at a time.
+- **Live camera view** (over HTTPS): outlines the page as you aim, and with **Auto** takes the picture by itself
+  once the phone is steady. It is ready for the next page as soon as you move on. Falls back to the phone's camera
+  app on plain HTTP or when camera access is blocked.
+
+### Changed
+- Docker image adds `opencv-python-headless` (about 50 MB larger).
+- Camera photos are uploaded at up to 3000px (was 2400px), because cropping keeps only part of the photo.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

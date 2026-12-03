@@ -271,10 +271,65 @@
       <button type="button" class="btn primary" id="scan-take"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg> <span id="scan-take-label">Take photo</span></button>
       <button type="button" class="btn subtle" id="scan-photos">Choose from photos</button>
     </div>
-    <p class="muted small">Lay each page flat in good light and fill the frame. Every photo becomes one page of the same PDF.</p>
+    <div class="scan-filter-row"><span class="muted small">Look</span>
+      <div class="seg" id="scan-default-filter" role="group" aria-label="Filter">
+        <button type="button" data-filter="document">Document</button><button type="button" data-filter="gray">Gray</button><button type="button" data-filter="color">Color</button><button type="button" data-filter="photo">Photo</button>
+      </div>
+    </div>
+    <p class="muted small">Pages are found, straightened and cropped automatically. Tap a page to adjust its corners, look or rotation. All pages are saved as one PDF.</p>
     <div class="form-actions end">
       <button type="button" class="btn subtle" id="scan-cancel">Cancel</button>
       <button type="button" class="btn primary" id="scan-save" disabled>Save document</button>
+    </div>
+  </dialog>
+
+  <!-- Camera scan: adjust one page -->
+  <dialog id="crop-dialog" class="crop-dialog">
+    <div class="crop-top">
+      <button type="button" class="btn subtle" id="crop-cancel">Cancel</button>
+      <b id="crop-title">Page</b>
+      <button type="button" class="btn primary" id="crop-done">Done</button>
+    </div>
+    <div class="crop-stage" id="crop-stage">
+      <div class="crop-box" id="crop-box">
+        <img id="crop-img" alt="" draggable="false">
+        <svg id="crop-svg" aria-label="Page corners"></svg>
+      </div>
+      <img id="crop-result" class="crop-result" alt="Preview of the saved page" hidden>
+      <canvas id="crop-loupe" class="crop-loupe" width="128" height="128" hidden></canvas>
+    </div>
+    <div class="crop-tools">
+      <div class="muted small" id="crop-hint"></div>
+      <div class="seg" id="crop-filter" role="group" aria-label="Filter">
+        <button type="button" data-filter="document">Document</button><button type="button" data-filter="gray">Gray</button><button type="button" data-filter="color">Color</button><button type="button" data-filter="photo">Photo</button>
+      </div>
+      <div class="crop-actions">
+        <button type="button" class="btn subtle" id="crop-rotate">↻ Rotate <span id="crop-rotation" class="muted"></span></button>
+        <button type="button" class="btn subtle" id="crop-auto">Auto</button>
+        <button type="button" class="btn subtle" id="crop-full">Whole photo</button>
+        <button type="button" class="btn" id="crop-preview">Preview</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Camera scan: live camera -->
+  <dialog id="live-dialog" class="live-dialog">
+    <video id="live-video" playsinline muted autoplay></video>
+    <svg id="live-svg" class="live-svg" aria-hidden="true"></svg>
+    <div class="live-flash" id="live-flash"></div>
+    <div class="live-top">
+      <button type="button" class="live-pill" id="live-app" title="Use the phone's camera app instead">Camera app</button>
+      <span class="live-hint" id="live-hint" hidden></span>
+      <button type="button" class="live-pill" id="live-auto" title="Take the picture automatically when the page is steady">Auto</button>
+    </div>
+    <div class="live-error" id="live-error" hidden>
+      <p id="live-error-msg"></p>
+      <button type="button" class="btn primary" id="live-error-app">Use the camera app</button>
+    </div>
+    <div class="live-bottom">
+      <img id="live-thumb" class="live-thumb" alt="Last page" style="visibility: hidden">
+      <button type="button" class="live-shutter" id="live-shutter" aria-label="Take photo"></button>
+      <button type="button" class="live-pill" id="live-done">Done</button>
     </div>
   </dialog>
 

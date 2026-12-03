@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, auth, backup, config, db, extract, ocr, processor, watcher
+from . import ai, analyze, auth, backup, config, db, extract, ocr, processor, scan, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -267,6 +267,133 @@ async def _upload_combined(files: list[UploadFile], mode: str) -> dict:
     finally:
         for t in temps:
             t.unlink(missing_ok=True)
+
+
+# ----------------------------------------------------------------------------- camera scan
+# Photos are kept in data/scans while the person checks the crop; saving turns them into one PDF document.
+
+def _scan_error(e: Exception):
+    if isinstance(e, FileNotFoundError):
+        raise HTTPException(404, str(e))
+    if isinstance(e, ValueError):
+        raise HTTPException(400, str(e))
+    raise e
+
+
+@app.post("/api/scan/pages")
+async def scan_add_page(file: UploadFile = File(...)):
+    """Keep one photo for a scan and find the document in it."""
+    data = await file.read()
+    try:
+        token, img = await asyncio.to_thread(scan.store, data)
+    except Exception as e:
+        raise HTTPException(400, f"Couldn't read that photo ({e})")
+    corners, found = await asyncio.to_thread(scan.detect, img)
+    return {"token": token, "corners": corners, "found": found, "width": img.width, "height": img.height}
+
+
+@app.post("/api/scan/locate")
+async def scan_locate(file: UploadFile = File(...)):
+    """Find the document in a small live-camera frame (nothing is stored)."""
+    import io
+    from PIL import Image
+    data = await file.read()
+
+    def run():
+        with Image.open(io.BytesIO(data)) as im:
+            return scan.detect(im.convert("RGB"))
+    try:
+        corners, found = await asyncio.to_thread(run)
+    except Exception as e:
+        raise HTTPException(400, f"Couldn't read that frame ({e})")
+    return {"corners": corners, "found": found}
+
+
+def _parse_corners(c: str):
+    try:
+        v = [float(x) for x in c.split(",")]
+    except ValueError:
+        raise HTTPException(400, "Bad corners")
+    if len(v) != 8:
+        raise HTTPException(400, "Bad corners")
+    return [v[i:i + 2] for i in range(0, 8, 2)]
+
+
+@app.get("/api/scan/pages/{token}/preview")
+async def scan_preview(token: str, c: str = "0,0,1,0,1,1,0,1", filter: str = "document", rotate: int = 0,
+                       size: int = Query(900, ge=100, le=2000)):
+    corners = _parse_corners(c)
+
+    def run():
+        import io
+        img = scan.preview(token, corners, filter, rotate, size)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=82)
+        return buf.getvalue()
+    try:
+        jpeg = await asyncio.to_thread(run)
+    except Exception as e:
+        _scan_error(e)
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.delete("/api/scan/pages/{token}")
+def scan_discard_page(token: str):
+    try:
+        scan.discard(token)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+class ScanPage(BaseModel):
+    token: str
+    corners: list[list[float]] = scan.FULL
+    filter: str = "document"
+    rotate: int = 0
+
+
+class ScanSave(BaseModel):
+    pages: list[ScanPage]
+    mode: str = "analyze"
+
+
+@app.post("/api/scan/save")
+async def scan_save(body: ScanSave):
+    """Flatten, clean up and combine the scanned pages into one PDF, then file it like any upload."""
+    from datetime import datetime
+    if not body.pages:
+        raise HTTPException(400, "No pages")
+    if len(body.pages) > 100:
+        raise HTTPException(400, "A scan can have at most 100 pages")
+    if body.mode not in ("analyze", "asis"):
+        raise HTTPException(400, "Bad mode")
+    name = f"Camera scan {datetime.now():%Y-%m-%d %H%M%S}.pdf"
+    temps: list[Path] = []
+
+    def build() -> Path:
+        for p in body.pages:
+            page = scan.render(scan.load(p.token), p.corners, p.filter, p.rotate)
+            tmp = scan.SCANS_DIR / f"page-{p.token}-{len(temps)}.jpg"
+            temps.append(tmp)
+            page.save(tmp, quality=88)
+        pdf = scan.SCANS_DIR / f"combined-{body.pages[0].token}.pdf"
+        extract.images_to_pdf(temps, pdf)
+        return pdf
+    try:
+        pdf = await asyncio.to_thread(build)
+        doc, dup = await asyncio.to_thread(processor.ingest, pdf, name, body.mode)
+    except (FileNotFoundError, ValueError) as e:
+        _scan_error(e)
+    except Exception as e:
+        log.exception("Saving a %d-page camera scan failed", len(body.pages))
+        return {"file": name, "error": str(e)}
+    finally:
+        for t in temps:
+            t.unlink(missing_ok=True)
+    for p in body.pages:
+        scan.discard(p.token)
+    return {"file": name, "id": doc["id"], "duplicate": dup, "pages": len(body.pages), "document": doc}
 
 
 # ----------------------------------------------------------------------------- search & read
