@@ -1,6 +1,7 @@
 anthropic==2.16.0
 fastapi==0.165.0
 numpy==2.5.5
+opentelemetry-api==1.45.3  # FastAPI 0.165's telemetry breaks with 1.46 (get_logger signature); unpin with a FastAPI update
 opencv-python-headless==5.1.0.95  # camera scans: find, flatten and clean up the page (local)
 pillow==13.0.0
 pillow-heif==1.9.0

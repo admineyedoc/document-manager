@@ -16,6 +16,10 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
   **Restore** a document or **Delete forever**, or **Empty trash**. Documents are removed for good after 30 days
   (`DM_TRASH_DAYS`). Adding a file that's in the trash brings it back.
 
+### Fixed
+- The image build: `opentelemetry-api` 1.46 (released 2026-12-04) breaks FastAPI's built-in telemetry, so every
+  request failed. It's pinned to 1.45.3.
+
 ## [1.3.0] - 2026-12-03
 
 ### Added

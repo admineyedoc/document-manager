@@ -32,6 +32,11 @@ jobs:
         run: |
           docker run -d --name dm -p 127.0.0.1:8765:8765 document-manager:ci
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/healthz && break; sleep 1; done
+          if ! curl -sf http://127.0.0.1:8765/healthz; then
+            # Put the container log in the error annotation, so the cause shows on the run page
+            echo "::error title=App did not start::$(docker logs dm 2>&1 | tail -40 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            exit 1
+          fi
 
       - name: First launch asks for a password, protected by the setup code in the log
         run: |
