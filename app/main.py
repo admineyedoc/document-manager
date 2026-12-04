@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, auth, backup, config, db, extract, ocr, processor, scan, watcher
+from . import ai, analyze, auth, backup, config, db, extract, ocr, processor, scan, trash, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -30,9 +30,11 @@ async def lifespan(_app):
         log.warning("%s\n  The library still works; only automatic imports from the inbox are affected.", problem)
     db.init()
     processor.recover(watcher.settings()[1])
+    trash.recover()
     processor.resume_pending()
     watcher.start()
     backup.start()
+    trash.start()
     yield
 
 
@@ -204,6 +206,11 @@ async def change_password(body: PasswordChange, request: Request):
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "version": config.VERSION, "commit": config.COMMIT}
+
+
+def _not_in_trash(doc: dict):
+    if doc.get("deleted_at"):
+        raise HTTPException(409, "This document is in the trash. Restore it first.")
 
 
 def _doc_or_404(doc_id: int, with_content=False) -> dict:
@@ -404,7 +411,7 @@ def list_documents(
     tag: Optional[str] = None, year: Optional[str] = None,
     date_from: Optional[str] = None, date_to: Optional[str] = None,
     min_amount: Optional[float] = None, max_amount: Optional[float] = None,
-    status: Optional[str] = None, review: bool = False,
+    status: Optional[str] = None, review: bool = False, in_trash: bool = Query(False, alias="trash"),
     sort: str = Query("relevance"), limit: int = Query(50, le=500), offset: int = 0,
 ):
     if year:
@@ -413,7 +420,7 @@ def list_documents(
         sort = "date_desc"
     return db.search(q=q, doc_type=type, correspondent=correspondent, tag=tag, date_from=date_from,
                      date_to=date_to, min_amount=min_amount, max_amount=max_amount, status=status,
-                     needs_review=review, sort=sort, limit=limit, offset=offset)
+                     needs_review=review, sort=sort, limit=limit, offset=offset, trash=in_trash)
 
 
 @app.get("/api/documents/{doc_id}")
@@ -444,7 +451,7 @@ def get_thumb(doc_id: int):
 
 @app.get("/api/facets")
 def facets():
-    return db.facets() | {"ai_usage": db.ai_usage_summary()}
+    return db.facets() | {"ai_usage": db.ai_usage_summary(), "trash_days": config.TRASH_DAYS}
 
 
 @app.get("/api/usage")
@@ -472,6 +479,7 @@ class DocUpdate(BaseModel):
 @app.patch("/api/documents/{doc_id}")
 def update_document(doc_id: int, body: DocUpdate):
     doc = _doc_or_404(doc_id)
+    _not_in_trash(doc)
     if doc["status"] in ("queued", "processing"):
         raise HTTPException(409, "Document is still being processed")
     data = body.model_dump(exclude_unset=True)
@@ -507,6 +515,7 @@ def update_document(doc_id: int, body: DocUpdate):
 @app.post("/api/documents/{doc_id}/reprocess")
 def reprocess(doc_id: int, mode: str = Query("default", pattern="^(default|local|ai|asis)$")):
     doc = _doc_or_404(doc_id)
+    _not_in_trash(doc)
     if doc["status"] in ("queued", "processing"):
         raise HTTPException(409, "Already processing")
     if mode == "ai" and not ai.credentials_available():
@@ -517,14 +526,31 @@ def reprocess(doc_id: int, mode: str = Query("default", pattern="^(default|local
 
 
 @app.delete("/api/documents/{doc_id}")
-def delete_document(doc_id: int):
-    doc = _doc_or_404(doc_id)
-    if doc["status"] == "processing":
-        raise HTTPException(409, "Document is being processed")
-    processor.abs_path(doc).unlink(missing_ok=True)
-    processor.thumb_path(doc_id).unlink(missing_ok=True)
-    db.delete_document(doc_id)
-    return {"ok": True}
+def delete_document(doc_id: int, permanent: bool = False):
+    """Moves the document to the trash; permanent=true deletes it for good (file and details)."""
+    _doc_or_404(doc_id)
+    try:
+        if permanent:
+            trash.delete_forever(doc_id)
+            return {"ok": True, "deleted": "permanently"}
+        doc = trash.move_to_trash(doc_id)
+    except trash.TrashError as e:
+        raise HTTPException(409, str(e))
+    return {"ok": True, "deleted": "trash", "expires_at": trash.expires_at(doc["deleted_at"]).isoformat(timespec="seconds")}
+
+
+@app.post("/api/documents/{doc_id}/restore")
+def restore_document(doc_id: int):
+    _doc_or_404(doc_id)
+    try:
+        return trash.restore(doc_id)
+    except trash.TrashError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/trash/empty")
+def empty_trash():
+    return {"deleted": trash.empty()}
 
 
 # ----------------------------------------------------------------------------- settings & status

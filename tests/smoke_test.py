@@ -152,6 +152,16 @@ def main():
             ("full-text search finds OCR text", call("GET", "/api/documents?q=everyday%20checking")["total"] >= 1),
             ("no AI was used", not any(d["ai_used"] for d in docs.values())),
         ]
+        # Trash round trip: delete -> hidden from the library, listed in the trash -> restore
+        tid = ids["scan"]
+        call("DELETE", f"/api/documents/{tid}")
+        in_trash = any(d["id"] == tid for d in call("GET", "/api/documents?trash=true&limit=500")["items"])
+        hidden = all(d["id"] != tid for d in call("GET", "/api/documents?limit=500")["items"])
+        call("POST", f"/api/documents/{tid}/restore")
+        back = call("GET", f"/api/documents/{tid}")
+        checks.append(("trash: delete, list, restore", in_trash and hidden and back["deleted_at"] is None
+                       and back["stored_name"] == docs["scan"]["stored_name"]))
+
         failed = 0
         for name, ok in checks:
             print(("PASS " if ok else "FAIL ") + name)

@@ -28,7 +28,7 @@ function usageTable(u) {
 
 const state = {
   q: "", type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "",
-  min_amount: "", max_amount: "", review: false, sort: "date_desc", offset: 0,
+  min_amount: "", max_amount: "", review: false, trash: false, trashDays: 30, sort: "date_desc", offset: 0,
   items: [], total: 0, types: {}, current: null,
 };
 
@@ -102,6 +102,7 @@ function params(extra = {}) {
   for (const k of ["q", "type", "correspondent", "tag", "year", "date_from", "date_to", "min_amount", "max_amount", "sort"])
     if (state[k] !== "" && state[k] != null) p.set(k, state[k]);
   if (state.review) p.set("review", "true");
+  if (state.trash) { p.set("trash", "true"); if (!state.q) p.set("sort", "deleted"); }
   p.set("limit", PAGE);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p;
@@ -123,11 +124,17 @@ async function search(append = false) {
 function renderList() {
   const list = $("#list");
   const anyFilter = state.q || state.type || state.correspondent || state.tag || state.year || state.date_from ||
-    state.date_to || state.min_amount || state.max_amount || state.review;
+    state.date_to || state.min_amount || state.max_amount || state.review || state.trash;
   $("#empty").hidden = !!(state.items.length || anyFilter);
   $("#result-count").textContent = state.total || anyFilter
-    ? `${state.total.toLocaleString()} document${state.total === 1 ? "" : "s"}` : "";
-  if (!state.items.length && anyFilter) {
+    ? `${state.total.toLocaleString()} document${state.total === 1 ? "" : "s"}${state.trash ? " in the trash" : ""}` : "";
+  $("#trash-bar").hidden = !state.trash;
+  $("#trash-note").textContent = `Documents in the trash are deleted for good ${state.trashDays} days after they were moved here.`;
+  $("#btn-empty-trash").hidden = !state.items.length;
+  $(".sort").hidden = state.trash && !state.q;
+  if (!state.items.length && state.trash && !state.q && state.total === 0) {
+    list.innerHTML = `<div class="empty"><h2>The trash is empty</h2><p>Deleted documents stay here for ${state.trashDays} days, so you can restore them.</p></div>`;
+  } else if (!state.items.length && anyFilter) {
     list.innerHTML = `<div class="empty"><h2>No matches</h2><p>Try fewer words or clear some filters.</p></div>`;
   } else {
     list.innerHTML = state.items.map(docCard).join("");
@@ -138,6 +145,9 @@ function renderList() {
 const ICON_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DELETE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 001 1h8a1 1 0 001-1l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+const ICON_RESTORE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8 8 0 00-6.3 3.1M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const daysLeft = (d) => Math.ceil((new Date(d.deleted_at).getTime() + state.trashDays * 864e5 - Date.now()) / 864e5);
+
 function docCard(d) {
   const busy = d.status === "queued" || d.status === "processing";
   const typeLabel = state.types[d.doc_type] || "Document";
@@ -147,7 +157,12 @@ function docCard(d) {
   if (d.import_mode === "asis" && !busy) badges.push(`<span class="badge asis" title="Imported as-is: original file and name kept, not analyzed">As-is</span>`);
   if (d.ai_used) badges.push(`<span class="badge ai" title="${esc(d.ai_reason || "")}">AI</span>`);
   if (d.method && d.method.startsWith("ocr")) badges.push(`<span class="badge ocr">OCR</span>`);
-  if (d.needs_review && !busy) badges.push(`<span class="badge review">Review</span>`);
+  if (d.needs_review && !busy && !d.deleted_at) badges.push(`<span class="badge review">Review</span>`);
+  if (d.deleted_at) {
+    const days = daysLeft(d);
+    badges.length = 0;
+    badges.push(`<span class="badge err" title="Moved to the trash ${fmtWhen(d.deleted_at)}; deleted for good after ${state.trashDays} days">${days <= 0 ? "Deleting today" : `${days} day${days === 1 ? "" : "s"} left`}</span>`);
+  }
   const thumb = busy
     ? `<div class="thumb loading"><span class="spinner"></span></div>`
     : `<div class="thumb" style="background-image:url('/api/documents/${d.id}/thumb?v=${encodeURIComponent(d.updated_at)}')"></div>`;
@@ -170,7 +185,9 @@ function docCard(d) {
       <div class="badges">${badges.join("")}</div>
       <div class="doc-actions">
         <a class="act" href="/api/documents/${d.id}/file" target="_blank" rel="noopener" title="Open file" aria-label="Open file: ${title}">${ICON_OPEN}</a>
-        ${busy ? "" : `<button type="button" class="act del" data-delete title="Delete" aria-label="Delete: ${title}">${ICON_DELETE}</button>`}
+        ${d.deleted_at ? `<button type="button" class="act" data-restore title="Restore" aria-label="Restore: ${title}">${ICON_RESTORE}</button>
+          <button type="button" class="act del" data-delete title="Delete forever" aria-label="Delete forever: ${title}">${ICON_DELETE}</button>`
+          : busy ? "" : `<button type="button" class="act del" data-delete title="Move to trash" aria-label="Move to trash: ${title}">${ICON_DELETE}</button>`}
       </div>
     </div>
   </article>`;
@@ -186,6 +203,7 @@ function renderActiveFilters() {
   if (state.date_from || state.date_to) add("dates", `${state.date_from || "…"} → ${state.date_to || "…"}`);
   if (state.min_amount || state.max_amount) add("amounts", `$${state.min_amount || "0"} – $${state.max_amount || "∞"}`);
   if (state.review) add("review", "Needs review");
+  if (state.trash) add("trash", "Trash");
   $("#active-filters").innerHTML = f.join("");
   $("#filter-count").textContent = f.length ? `(${f.length})` : "";
 }
@@ -201,6 +219,8 @@ async function loadFacets() {
       <b>${usd(m.cost_usd)}</b><span>AI this month</span></button>
     <div class="usage-line">${s.ai} doc${s.ai === 1 ? "" : "s"} used AI · ${usd(all.cost_usd)} all time</div>`;
   $("#review-count").textContent = s.review || "";
+  $("#trash-count").textContent = s.trash || "";
+  state.trashDays = f.trash_days ?? state.trashDays;
   $("#f-types").innerHTML = f.types.map((t) =>
     `<button class="facet ${state.type === t.value ? "active" : ""}" data-type="${esc(t.value)}">
       <span>${esc(state.types[t.value] || t.value)}</span><span class="count">${t.count}</span></button>`).join("")
@@ -215,7 +235,7 @@ async function loadFacets() {
   sel.innerHTML = `<option value="">Any sender</option>` + f.correspondents.map((c) =>
     `<option value="${esc(c.value)}" ${state.correspondent === c.value ? "selected" : ""}>${esc(c.value)} (${c.count})</option>`).join("");
   $("#corr-list").innerHTML = f.correspondents.map((c) => `<option value="${esc(c.value)}">`).join("");
-  $$("[data-quick]").forEach((b) => b.classList.toggle("active", b.dataset.quick === "review" ? state.review : false));
+  $$("[data-quick]").forEach((b) => b.classList.toggle("active", !!state[b.dataset.quick]));
 }
 
 function refresh() { return Promise.all([search(), loadFacets()]); }
@@ -794,6 +814,12 @@ async function openDoc(id, silent = false) {
   else if (d.import_mode === "asis") { headline = "Imported as-is — original file and name kept, no AI. Details come from the filename and PDF metadata."; }
   else if (d.ai_used) { cls = "ai"; headline = `AI-assisted — ${esc(d.ai_reason || "")}`; }
   else if (d.needs_review) { cls = "warn"; headline = "Please check these details"; }
+  if (d.deleted_at) {
+    const gone = new Date(new Date(d.deleted_at).getTime() + state.trashDays * 864e5);
+    cls = "warn";
+    headline = `In the trash — deleted for good on ${gone.toLocaleDateString(undefined, { month: "short", day: "numeric" })}.
+      <button type="button" class="btn subtle small-btn" id="d-restore">Restore</button>`;
+  }
   $("#d-status").innerHTML = `<div class="status-box ${cls}"><div>${headline}</div>
     ${d.error ? `<div class="small">${esc(d.error)}</div>` : ""}
     <div class="facts">${facts.map(esc).join("<span>·</span>")}</div></div>`;
@@ -813,8 +839,10 @@ async function openDoc(id, silent = false) {
     form.auto_rename.checked = d.import_mode !== "asis";
     $("#d-text").textContent = d.content || "(no text extracted)";
   }
-  $$("#d-form input, #d-form select, #d-form textarea, #d-form button, [data-reprocess], #d-delete")
-    .forEach((el) => (el.disabled = busy));
+  $$("#d-form input, #d-form select, #d-form textarea, #d-form button, [data-reprocess]")
+    .forEach((el) => (el.disabled = busy || !!d.deleted_at));
+  $("#d-delete").disabled = busy;
+  $("#d-delete").textContent = d.deleted_at ? "Delete forever" : "Move to trash";
   schedulePoll();
 }
 
@@ -857,12 +885,35 @@ async function reprocess(mode) {
   } catch (e) { toast(esc(e.message), { error: true, ttl: 8000 }); }
 }
 
+// Delete moves to the trash (with Undo). In the trash, delete is permanent and asks first.
 async function deleteDoc(d = state.current) {
-  if (!d || !confirm(`Delete “${d.title || d.original_name}”? The file will be removed from the library.`)) return;
+  if (!d) return;
+  const name = d.title || d.original_name;
+  if (d.deleted_at && !confirm(`Delete “${name}” forever? This can't be undone.`)) return;
   try {
-    await api(`/api/documents/${d.id}`, { method: "DELETE" });
+    await api(`/api/documents/${d.id}${d.deleted_at ? "?permanent=true" : ""}`, { method: "DELETE" });
     if (state.current?.id === d.id) closeDoc();
-    toast("Deleted");
+    if (d.deleted_at) toast("Deleted forever");
+    else toast(`Moved “${esc(name)}” to the trash <button type="button" class="toast-btn" data-undo="${d.id}">Undo</button>`, { ttl: 8000 });
+    refresh();
+  } catch (e) { toast(esc(e.message), { error: true }); }
+}
+
+async function restoreDoc(id) {
+  try {
+    const d = await api(`/api/documents/${id}/restore`, { method: "POST" });
+    toast(`Restored “${esc(d.title || d.original_name)}”`);
+    await refresh();
+    if (state.current?.id === id) openDoc(id, false);
+  } catch (e) { toast(esc(e.message), { error: true }); }
+}
+
+async function emptyTrash() {
+  const n = state.total;
+  if (!confirm(`Delete all ${n} document${n === 1 ? "" : "s"} in the trash forever? This can't be undone.`)) return;
+  try {
+    const r = await api("/api/trash/empty", { method: "POST" });
+    toast(`Deleted ${r.deleted} document${r.deleted === 1 ? "" : "s"} forever`);
     refresh();
   } catch (e) { toast(esc(e.message), { error: true }); }
 }
@@ -1017,6 +1068,7 @@ function init() {
     else if (b.dataset.year !== undefined) { state.year = state.year === b.dataset.year ? "" : b.dataset.year; state.date_from = state.date_to = ""; $("#f-from").value = $("#f-to").value = ""; }
     else if (b.dataset.tag !== undefined) state.tag = state.tag === b.dataset.tag ? "" : b.dataset.tag;
     else if (b.dataset.quick === "review") state.review = !state.review;
+    else if (b.dataset.quick === "trash") { state.trash = !state.trash; closeDoc(); }
     else if (b.dataset.quick === "all" || b.id === "btn-clear") return clearFilters();
     else return;
     refresh();
@@ -1037,6 +1089,7 @@ function init() {
     if (k === "dates") { state.date_from = state.date_to = ""; $("#f-from").value = $("#f-to").value = ""; }
     else if (k === "amounts") { state.min_amount = state.max_amount = ""; $("#f-min").value = $("#f-max").value = ""; }
     else if (k === "review") state.review = false;
+    else if (k === "trash") state.trash = false;
     else state[k] = "";
     refresh();
   });
@@ -1049,6 +1102,7 @@ function init() {
       deleteDoc(state.items.find((d) => d.id === +card.dataset.id));
       return;
     }
+    if (e.target.closest("[data-restore]")) return restoreDoc(+card.dataset.id);
     openDoc(+card.dataset.id);
   });
   $("#d-close").addEventListener("click", closeDoc);
@@ -1062,6 +1116,14 @@ function init() {
   $("#d-form").addEventListener("submit", saveDoc);
   $$("[data-reprocess]").forEach((b) => b.addEventListener("click", () => reprocess(b.dataset.reprocess)));
   $("#d-delete").addEventListener("click", () => deleteDoc());
+  $("#d-status").addEventListener("click", (e) => { if (e.target.id === "d-restore") restoreDoc(state.current.id); });
+  $("#btn-empty-trash").addEventListener("click", emptyTrash);
+  $("#toasts").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-undo]");
+    if (!b) return;
+    b.closest(".toast").remove();
+    restoreDoc(+b.dataset.undo);
+  });
 
   let pickMode = "analyze";
   const menu = $("#upload-menu"), caret = $("#btn-upload-menu");
@@ -1111,7 +1173,7 @@ function init() {
 }
 
 function clearFilters() {
-  Object.assign(state, { type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "", min_amount: "", max_amount: "", review: false });
+  Object.assign(state, { type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "", min_amount: "", max_amount: "", review: false, trash: false });
   ["#f-from", "#f-to", "#f-min", "#f-max"].forEach((s) => ($(s).value = ""));
   refresh();
 }

@@ -84,7 +84,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_doc ON ai_usage(doc_id);
 
 LIST_COLUMNS = ("id, original_name, stored_name, stored_path, ext, size, pages, title, doc_type, correspondent, "
                 "doc_date, amount, account, tags, summary, status, method, confidence, ocr_confidence, "
-                "ai_used, ai_reason, needs_review, error, import_mode, created_at, updated_at")
+                "ai_used, ai_reason, needs_review, error, import_mode, deleted_at, trashed_from, created_at, updated_at")
 
 
 def now() -> str:
@@ -122,6 +122,10 @@ def init():
         cols = {r["name"] for r in c.execute("PRAGMA table_info(documents)")}
         if "import_mode" not in cols:  # added after the first release
             c.execute("ALTER TABLE documents ADD COLUMN import_mode TEXT")  # NULL = analyze, 'asis' = keep as-is
+        if "deleted_at" not in cols:  # trash (1.4.0): when it was moved to the trash, and where it came from
+            c.execute("ALTER TABLE documents ADD COLUMN deleted_at TEXT")
+            c.execute("ALTER TABLE documents ADD COLUMN trashed_from TEXT")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_docs_deleted ON documents(deleted_at)")
 
 
 def row_to_dict(row) -> dict | None:
@@ -157,7 +161,7 @@ def insert_document(**fields) -> int:
 UPDATABLE = {
     "stored_name", "stored_path", "pages", "title", "doc_type", "correspondent", "doc_date", "amount",
     "account", "tags", "summary", "notes", "content", "status", "method", "confidence", "ocr_confidence",
-    "ai_used", "ai_reason", "needs_review", "error", "import_mode",
+    "ai_used", "ai_reason", "needs_review", "error", "import_mode", "deleted_at", "trashed_from",
 }
 
 
@@ -192,14 +196,14 @@ def delete_document(doc_id: int):
 def pending_ids() -> list[int]:
     with tx() as c:
         return [r["id"] for r in c.execute(
-            "SELECT id FROM documents WHERE status IN ('queued','processing') ORDER BY id")]
+            "SELECT id FROM documents WHERE status IN ('queued','processing') AND deleted_at IS NULL ORDER BY id")]
 
 
 def pending_documents() -> list[dict]:
     with tx() as c:
         return [dict(r) for r in c.execute(
             "SELECT id, sha256, ext, size, original_name, stored_path FROM documents "
-            "WHERE status IN ('queued','processing') ORDER BY id")]
+            "WHERE status IN ('queued','processing') AND deleted_at IS NULL ORDER BY id")]
 
 
 def stored_paths() -> set[str]:
@@ -207,10 +211,21 @@ def stored_paths() -> set[str]:
         return {r["stored_path"] for r in c.execute("SELECT stored_path FROM documents WHERE stored_path IS NOT NULL")}
 
 
+def trashed_documents(deleted_before: str | None = None) -> list[dict]:
+    """Documents in the trash; with deleted_before (ISO time), only those moved there before it."""
+    sql = "SELECT id, stored_path, trashed_from, deleted_at FROM documents WHERE deleted_at IS NOT NULL"
+    args: tuple = ()
+    if deleted_before:
+        sql += " AND deleted_at < ?"
+        args = (deleted_before,)
+    with tx() as c:
+        return [dict(r) for r in c.execute(sql + " ORDER BY id", args)]
+
+
 def known_correspondents() -> list[str]:
     with tx() as c:
         return [r["correspondent"] for r in c.execute(
-            "SELECT correspondent, COUNT(*) n FROM documents WHERE correspondent IS NOT NULL "
+            "SELECT correspondent, COUNT(*) n FROM documents WHERE correspondent IS NOT NULL AND deleted_at IS NULL "
             "AND correspondent != '' GROUP BY correspondent ORDER BY n DESC")]
 
 
@@ -242,8 +257,9 @@ def fts_query(text: str) -> str | None:
 
 def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, date_to=None,
            min_amount=None, max_amount=None, status=None, needs_review=None,
-           sort="date_desc", limit=50, offset=0) -> dict:
-    where, params = [], []
+           sort="date_desc", limit=50, offset=0, trash=False) -> dict:
+    """trash=False: the library; trash=True: only documents in the trash."""
+    where, params = ["d.deleted_at IS NOT NULL" if trash else "d.deleted_at IS NULL"], []
     join = ""
     select_extra = "NULL AS snippet"
     order = {
@@ -252,6 +268,7 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
         "added_desc": "d.id DESC",
         "amount_desc": "d.amount IS NULL, d.amount DESC",
         "title": "d.title COLLATE NOCASE",
+        "deleted": "d.deleted_at DESC, d.id DESC",  # the trash view
     }.get(sort, "d.doc_date DESC")
 
     fq = fts_query(q) if q else None
@@ -284,7 +301,7 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
         where.append("d.needs_review = 1")
 
     cols = ", ".join(f"d.{c.strip()}" for c in LIST_COLUMNS.split(","))
-    wsql = ("WHERE " + " AND ".join(where)) if where else ""
+    wsql = "WHERE " + " AND ".join(where)
     with tx() as c:
         total = c.execute(f"SELECT COUNT(*) FROM documents d {join} {wsql}", params).fetchone()[0]
         rows = c.execute(
@@ -296,21 +313,22 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
 def facets() -> dict:
     with tx() as c:
         types = [dict(r) for r in c.execute(
-            "SELECT doc_type AS value, COUNT(*) AS count FROM documents WHERE doc_type IS NOT NULL "
+            "SELECT doc_type AS value, COUNT(*) AS count FROM documents WHERE doc_type IS NOT NULL AND deleted_at IS NULL "
             "GROUP BY doc_type ORDER BY count DESC")]
         corrs = [dict(r) for r in c.execute(
-            "SELECT correspondent AS value, COUNT(*) AS count FROM documents WHERE correspondent IS NOT NULL "
+            "SELECT correspondent AS value, COUNT(*) AS count FROM documents WHERE correspondent IS NOT NULL AND deleted_at IS NULL "
             "AND correspondent != '' GROUP BY correspondent ORDER BY count DESC, value LIMIT 200")]
         years = [dict(r) for r in c.execute(
-            "SELECT substr(doc_date,1,4) AS value, COUNT(*) AS count FROM documents WHERE doc_date IS NOT NULL "
+            "SELECT substr(doc_date,1,4) AS value, COUNT(*) AS count FROM documents WHERE doc_date IS NOT NULL AND deleted_at IS NULL "
             "GROUP BY value ORDER BY value DESC")]
         tag_counts: dict[str, int] = {}
-        for r in c.execute("SELECT tags FROM documents WHERE tags IS NOT NULL AND tags != ''"):
+        for r in c.execute("SELECT tags FROM documents WHERE tags IS NOT NULL AND tags != '' AND deleted_at IS NULL"):
             for t in {t.strip().lower() for t in r["tags"].split(",") if t.strip()}:
                 tag_counts[t] = tag_counts.get(t, 0) + 1
         stats = dict(c.execute(
-            "SELECT COUNT(*) AS total, SUM(status IN ('queued','processing')) AS pending, "
-            "SUM(status='error') AS errors, SUM(needs_review) AS review, SUM(ai_used) AS ai FROM documents"
+            "SELECT SUM(deleted_at IS NULL) AS total, SUM(status IN ('queued','processing') AND deleted_at IS NULL) AS pending, "
+            "SUM(status='error' AND deleted_at IS NULL) AS errors, SUM(needs_review AND deleted_at IS NULL) AS review, "
+            "SUM(ai_used) AS ai, SUM(deleted_at IS NOT NULL) AS trash FROM documents"
         ).fetchone())
     tags = sorted(({"value": k, "count": v} for k, v in tag_counts.items()), key=lambda x: (-x["count"], x["value"]))
     return {"types": types, "correspondents": corrs, "years": years, "tags": tags[:100],

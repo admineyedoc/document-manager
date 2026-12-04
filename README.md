@@ -141,6 +141,13 @@ app's photos. For fine print, tap **Camera app** at the top of the live view.
 
 To jump straight to the camera, bookmark or add **`/#scan`** on your server to your Home Screen.
 
+## Deleting and the trash
+
+Deleting a document moves it to the **Trash** (sidebar), and the message that appears has an **Undo** button.
+In the trash you can **Restore** a document, with its details, or **Delete forever**. **Empty trash** clears it at once.
+Documents are removed for good 30 days after they were deleted (`DM_TRASH_DAYS`). Adding a file that's in the trash again
+brings it back. Trashed files live in the library's `trash/` folder, so backups include them.
+
 ## Searching
 
 The **− / +** buttons above the results change the row size: **list** (one line per document, no thumbnails),
@@ -186,6 +193,7 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | `DM_AI_MODE` | `auto` | initial mode: `off`, `auto`, `always` |
 | `DM_AI_MODEL` | `claude-opus-5-5` | initial model; `claude-sonnet-5-5` or `claude-haiku-5-5` (cheapest). Once you pick one in Settings, that choice wins |
 | `DM_WORKERS` | `2` | parallel processing threads |
+| `DM_TRASH_DAYS` | `30` | days deleted documents stay in the trash before they're removed for good |
 
 Thresholds (OCR DPI, confidence cut-offs) are in `app/config.py`.
 

@@ -44,6 +44,9 @@ def ingest(tmp_path: Path, original_name: str, mode: str | None = None) -> tuple
     existing = db.get_by_hash(sha)
     if existing:
         tmp_path.unlink(missing_ok=True)
+        if existing.get("deleted_at"):  # adding a document that's in the trash brings it back
+            from . import trash
+            existing = trash.restore(existing["id"])
         return existing, True
     ext = Path(original_name).suffix.lower()
     if ext in (".heic", ".heif"):
@@ -197,7 +200,7 @@ def process(doc_id: int, mode_override: str | None = None):
     """mode_override: 'local' (never AI), 'ai' (force AI), 'asis' (keep as-is), or None (use settings
     / the mode the document was imported with)."""
     doc = db.get_document(doc_id)
-    if not doc:
+    if not doc or doc.get("deleted_at"):
         return
     db.update_document(doc_id, status="processing", error=None)
     path = abs_path(doc)

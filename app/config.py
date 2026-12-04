@@ -7,6 +7,8 @@ DATA_DIR = Path(os.environ.get("DM_DATA_DIR", BASE_DIR / "data")).expanduser()
 FILES_DIR = DATA_DIR / "files"        # renamed, filed documents (by year)
 INCOMING_DIR = DATA_DIR / "incoming"  # uploads waiting to be processed
 THUMBS_DIR = DATA_DIR / "thumbs"
+TRASH_DIR = DATA_DIR / "trash"      # deleted documents, kept TRASH_DAYS before being removed for good
+TRASH_DAYS = int(os.environ.get("DM_TRASH_DAYS", "30"))
 DB_PATH = DATA_DIR / "documents.db"
 
 # Set at image build time by CI: "1.2.3" for a release, "edge" for a main-branch build; "dev" when run from source.
@@ -88,12 +90,12 @@ def ensure_dirs():
     problem = write_problem(DATA_DIR, "the library / DM_DATA_DIR")
     if problem:
         raise SystemExit("\n" + problem + "\n")
-    for d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR):
+    for d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR, TRASH_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
 
 try:  # best effort at import; ensure_dirs() at startup reports problems properly
-    for _d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR):
+    for _d in (FILES_DIR, INCOMING_DIR, THUMBS_DIR, TRASH_DIR):
         _d.mkdir(parents=True, exist_ok=True)
 except OSError:
     pass

@@ -9,6 +9,13 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-04
+
+### Added
+- **Trash:** deleting a document moves it to the Trash, with an **Undo** button in the message. From the Trash you can
+  **Restore** a document or **Delete forever**, or **Empty trash**. Documents are removed for good after 30 days
+  (`DM_TRASH_DAYS`). Adding a file that's in the trash brings it back.
+
 ## [1.3.0] - 2026-12-03
 
 ### Added

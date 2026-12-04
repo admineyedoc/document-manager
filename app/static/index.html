@@ -51,6 +51,7 @@
       <section class="filter-group">
         <button class="filter-link" data-quick="all">All documents</button>
         <button class="filter-link" data-quick="review">Needs review <span class="count" id="review-count"></span></button>
+        <button class="filter-link" data-quick="trash">Trash <span class="count" id="trash-count"></span></button>
       </section>
 
       <section class="filter-group">
@@ -112,6 +113,10 @@
           </select>
         </label>
       </div>
+      <div class="trash-bar" id="trash-bar" hidden>
+        <span id="trash-note"></span>
+        <button type="button" class="btn danger" id="btn-empty-trash">Empty trash</button>
+      </div>
       <div id="list" class="doc-list" data-density="normal"></div>
       <div class="pager"><button class="btn subtle" id="btn-more" hidden>Load more</button></div>
       <div id="empty" class="empty" hidden>
@@ -165,7 +170,7 @@
             <button class="btn subtle" data-reprocess="local">Re-analyze locally</button>
             <button class="btn subtle" data-reprocess="ai">Re-analyze with AI</button>
             <button class="btn subtle" data-reprocess="asis" title="Put the original filename back and use only filename/PDF metadata">Restore as-is</button>
-            <button class="btn danger" id="d-delete">Delete</button>
+            <button class="btn danger" id="d-delete">Move to trash</button>
           </div>
           <p class="muted small">Re-analyzing replaces the current details (including your edits) and renames the file. “Restore as-is” puts the original name back.</p>
         </details>

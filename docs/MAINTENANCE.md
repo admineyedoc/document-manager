@@ -94,8 +94,12 @@ The check lists them, so you can add them back as described below.
 
 ### One document deleted by mistake
 
-Deleting a document in the app removes its file too.
-1. In Hyper Backup Explorer, find the file under `data/files/<year>/` and restore it to your computer.
+First look in the app's **Trash** (sidebar). Deleted documents stay there for 30 days (`DM_TRASH_DAYS`), and
+**Restore** puts the document back with all its details. Right after deleting, the **Undo** button in the message
+does the same.
+
+If it's no longer in the trash (emptied, or older than 30 days), get it from a backup:
+1. In Hyper Backup Explorer, find the file under `data/files/<year>/` (or `data/trash/`) and restore it to your computer.
 2. Drop it into **`Scans/Import as-is/`**. It is imported with the same name, without AI.
    Use **Re-analyze** in the app if you want it read again.
 
