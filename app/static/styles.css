@@ -224,6 +224,8 @@ summary { cursor: pointer; color: var(--muted); font-weight: 550; }
 
 /* ---------- settings dialog ---------- */
 .account-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.encryption-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.encryption-row a.btn { text-decoration: none; }
 .account-actions { display: flex; gap: 6px; }
 #password-dialog { width: min(400px, 92vw); }
 #password-dialog label { margin-bottom: 10px; }

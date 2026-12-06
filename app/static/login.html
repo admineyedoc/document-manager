@@ -18,6 +18,8 @@
     </div>
     <form class="card" id="login" novalidate>
       <h1>Sign in</h1>
+      <div class="notice" id="locked" hidden>The server has restarted, so your encrypted library is locked.
+        Sign in to unlock it. Scans wait in the inbox until then.</div>
       <div class="error" id="error" role="alert" hidden></div>
       <label>Username
         <input type="text" name="username" id="username" autocomplete="username" autocapitalize="none"
@@ -29,6 +31,10 @@
           <button type="button" id="toggle" aria-label="Show password">Show</button>
         </span>
       </label>
+      <label id="recovery-row" hidden>Recovery key
+        <input type="text" name="recovery" id="recovery" class="code" autocomplete="off" autocapitalize="characters"
+               autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-…">
+      </label>
       <label class="check"><input type="checkbox" name="remember" id="remember" checked> Keep me signed in for 30 days</label>
       <button class="submit" id="submit" type="submit">Sign in</button>
     </form>
@@ -38,7 +44,8 @@
       <div>On the server, run<br><code>docker exec document-manager python -m app.auth reset</code><br>
         (on a Synology you can instead open the container's terminal in Container Manager and run
         <code>python -m app.auth reset</code>). It prints a setup code; reload this page to choose a new password.
-        If your compose file sets <code>DM_PASSWORD</code>, change it there instead.</div>
+        If your compose file sets <code>DM_PASSWORD</code>, change it there instead. Your library is encrypted, so
+        setting a new password also needs the recovery key you saved.</div>
     </details>
   </main>
   <script>
@@ -48,6 +55,11 @@
     const btn = document.getElementById("submit");
     const pw = document.getElementById("password");
     const user = document.getElementById("username");
+
+    fetch("/api/auth/state").then((r) => r.json()).then((s) => {
+      document.getElementById("locked").hidden = !(s.locked && s.encrypted);
+    }).catch(() => {});
+    const recovery = document.getElementById("recovery");
 
     const last = localStorage.getItem("dm-username");
     if (last) { user.value = last; pw.focus(); } else { user.focus(); }
@@ -76,11 +88,12 @@
       }
       btn.disabled = true;
       btn.textContent = "Signing in…";
+      setTimeout(() => { if (btn.disabled) btn.textContent = "Unlocking…"; }, 1200);
       try {
         const res = await fetch("/api/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: user.value.trim(), password: pw.value,
+          body: JSON.stringify({ username: user.value.trim(), password: pw.value, recovery_key: recovery.value.trim(),
                                  remember: document.getElementById("remember").checked }),
         });
         if (res.ok) {
@@ -92,7 +105,14 @@
         try { msg = (await res.json()).detail || msg; } catch {}
         err.textContent = msg;
         err.hidden = false;
-        pw.select();
+        if (res.status === 409) {  // password right, but the encryption key needs the recovery key
+          document.getElementById("recovery-row").hidden = false;
+          recovery.focus();
+        } else if (res.status === 400 && !document.getElementById("recovery-row").hidden) {
+          recovery.select();
+        } else {
+          pw.select();
+        }
       } catch {
         err.textContent = "Can't reach the server. Check your connection and try again.";
         err.hidden = false;

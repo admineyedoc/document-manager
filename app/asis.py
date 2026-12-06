@@ -11,9 +11,8 @@ import re
 from datetime import date
 from pathlib import Path
 
-import pymupdf
 
-from . import analyze, config
+from . import analyze
 
 FN_DATE = re.compile(
     r"(?<!\d)((?:19|20)\d{2})[-_. ]?(0[1-9]|1[0-2])(?:[-_. ]?(0[1-9]|[12]\d|3[01]))?(?!\d)")
@@ -60,10 +59,12 @@ def title_from_filename(stem: str) -> str:
 
 
 def pdf_metadata(path: Path) -> dict:
-    if path.suffix.lower() not in config.PDF_EXTS:
+    from . import extract, vault
+    data = vault.read_bytes(path)
+    if not extract.is_pdf(data):
         return {}
     try:
-        with pymupdf.open(path) as doc:
+        with extract.open_pdf(data) as doc:
             md = doc.metadata or {}
     except Exception:
         return {}

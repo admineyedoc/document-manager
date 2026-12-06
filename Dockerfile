@@ -10,7 +10,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements.txt is the lock file (every package pinned, generated from requirements.in by pip-compile).
+# --no-deps + pip check: install exactly the lock, and fail the build if it's missing anything.
+RUN pip install --no-cache-dir --no-deps -r requirements.txt && pip check
 
 COPY app ./app
 COPY tests ./tests

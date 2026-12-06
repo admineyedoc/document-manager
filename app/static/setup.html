@@ -25,6 +25,12 @@
         <span class="field-note">Shown in the container log (Synology: Container Manager → Container → document-manager → Log),
           or run <code>python -m app.auth status</code> in the container.</span>
       </label>
+      <label id="recovery-row" hidden>Recovery key
+        <input type="text" name="recovery" id="recovery" class="code" autocomplete="off" autocapitalize="characters"
+               autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-…">
+        <span class="field-note">Your library is encrypted. The new password can only be set with the recovery key you
+          saved when it was encrypted.</span>
+      </label>
       <label>Username
         <input type="text" name="username" id="username" value="admin" autocomplete="username" autocapitalize="none"
                autocorrect="off" spellcheck="false" required>
@@ -51,6 +57,11 @@
     const $ = (id) => document.getElementById(id);
     const err = $("error"), btn = $("submit");
     $("code").focus();
+    let needRecovery = false;
+    fetch("/api/auth/state").then((r) => r.json()).then((s) => {
+      needRecovery = s.recovery_key_required;
+      $("recovery-row").hidden = !needRecovery;
+    }).catch(() => {});
 
     for (const t of document.querySelectorAll(".toggle")) {
       t.addEventListener("click", () => {
@@ -78,16 +89,18 @@
       err.hidden = true;
       const code = $("code").value.trim(), username = $("username").value.trim(), password = $("password").value;
       if (!code) return fail("Enter the setup code from the container log.", $("code"));
+      const recovery_key = $("recovery").value.trim();
+      if (needRecovery && !recovery_key) return fail("Enter your recovery key.", $("recovery"));
       if (!username) return fail("Choose a username.", $("username"));
       if (password.length < 10) return fail("Use at least 10 characters for the password.", $("password"));
       if (password !== $("confirm").value) return fail("The two passwords don't match.", $("confirm"));
       btn.disabled = true;
-      btn.textContent = "Creating…";
+      btn.textContent = needRecovery ? "Unlocking…" : "Creating…";
       try {
         const res = await fetch("/api/setup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, username, password, remember: $("remember").checked }),
+          body: JSON.stringify({ code, username, password, recovery_key, remember: $("remember").checked }),
         });
         if (res.ok) {
           localStorage.setItem("dm-username", username);

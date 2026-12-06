@@ -25,6 +25,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: grep -q "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md || { echo "::error::Add a '## [${GITHUB_REF_NAME#v}]' section to CHANGELOG.md"; exit 1; }
 
+      - name: Lock file (requirements.txt) covers requirements.in
+        run: |
+          # Every package in requirements.in must be pinned in the lock; regenerate it with pip-compile if not.
+          missing=$(sed 's/#.*//; s/[<>=!~ ;\[].*//' requirements.in | grep . | tr A-Z_ a-z- | while read p; do
+            grep -qi "^$p==" <(tr A-Z_ a-z- < requirements.txt) || echo "$p"; done)
+          [ -z "$missing" ] || { echo "::error::Not in requirements.txt: $missing. Run: pip-compile --strip-extras requirements.in"; exit 1; }
+
       - name: Build image
         run: docker build -t document-manager:ci .
 
@@ -57,15 +64,46 @@ jobs:
       - name: Smoke test (Tesseract OCR, no AI)
         run: docker exec -e DM_PASSWORD=ci-setup-pass dm python tests/smoke_test.py http://127.0.0.1:8765
 
-      - name: Password reset prints a new setup code
+      - name: Encryption at rest
         run: |
+          B=http://127.0.0.1:8765; H='content-type: application/json'
+          # Nothing readable on disk: no document text, no file names, no plaintext database
+          ! docker exec dm grep -rlE "Acme|Plumbing|Wells Fargo|Globex" /data
+          test -z "$(docker exec dm find /data/files /data/trash -type f -name '*.pdf')"
+          ! docker exec dm head -c 16 /data/documents.db | grep -q "SQLite format 3"
+          docker exec dm python -c "import json; d=json.load(open('/data/vault.json')); assert d['state'] == 'encrypted', d"
+          # The recovery key is shown once to the signed-in admin
+          KEY=$(curl -s -u admin:ci-setup-pass $B/api/vault/recovery-key | python3 -c "import json,sys; print(json.load(sys.stdin)['key'])")
+          test ${#KEY} -eq 69
+          # After a restart the library is locked until the password is given again
+          docker restart dm
+          for i in $(seq 1 30); do curl -sf $B/healthz && break; sleep 1; done
+          curl -s $B/healthz | grep -q '"phase":"locked"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d '{"username":"admin","password":"wrong-pass-123"}' $B/api/login)" = 401
+          test "$(curl -s -c /tmp/jar0 -o /dev/null -w '%{http_code}' -H "$H" \
+            -d '{"username":"admin","password":"ci-setup-pass"}' $B/api/login)" = 200
+          curl -s -b /tmp/jar0 "$B/api/documents?q=everyday%20checking" | grep -q '"total":[1-9]'
+          # Command-line tools unlock with the recovery key too; export gives back readable files
+          docker exec -e DM_RECOVERY_KEY="$KEY" dm python -m app.export /tmp/export | grep -q "Exported"
+          docker exec dm sh -c 'ls /tmp/export/files/*/*.pdf | grep -q Acme-Plumbing'
+          echo "$KEY" > /tmp/recovery-key
+
+      - name: Password reset prints a new setup code; the recovery key sets the new password
+        run: |
+          B=http://127.0.0.1:8765; H='content-type: application/json'
           docker exec dm python -m app.auth reset | grep -q 'Setup code: '
-          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass http://127.0.0.1:8765/api/settings)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass $B/api/settings)" = 401
+          CODE=$(docker exec dm cat /data/setup-code)
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" \
+            -d "{\"code\":\"$CODE\",\"username\":\"admin\",\"password\":\"ci-new-pass-2\"}" $B/api/setup)" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d "{\"code\":\"$CODE\",\"username\":\"admin\",\
+            \"password\":\"ci-new-pass-2\",\"recovery_key\":\"$(cat /tmp/recovery-key)\"}" $B/api/setup)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-new-pass-2 $B/api/settings)" = 200
 
       - name: Backup snapshot + library check
         run: |
-          docker exec dm python -m app.backup
-          docker exec dm python -m app.backup check
+          docker exec -e DM_PASSWORD=ci-new-pass-2 dm python -m app.backup
+          docker exec -e DM_PASSWORD=ci-new-pass-2 dm python -m app.backup check
 
       - name: DM_PASSWORD sets the password (Synology-style user id)
         run: |
@@ -83,6 +121,12 @@ jobs:
           test "$(curl -s -c /tmp/jar -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
             -d '{"username":"admin","password":"ci-secret"}' http://127.0.0.1:8766/api/login)" = 200
           test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/settings)" = 200
+          # New library: the recovery key page comes first, until it's marked as saved
+          test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code} %{redirect_url}' http://127.0.0.1:8766/)" = "303 http://127.0.0.1:8766/recovery-key"
+          test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/recovery-key)" = 200
+          curl -s -b /tmp/jar http://127.0.0.1:8766/api/vault/recovery-key | grep -q '"key"'
+          curl -sf -b /tmp/jar -X POST http://127.0.0.1:8766/api/vault/recovery-key/saved
+          test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/vault/recovery-key)" = 403
           test "$(curl -s -b /tmp/jar -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/)" = 200
           docker exec -e DM_PASSWORD=ci-secret dm-auth python tests/smoke_test.py http://127.0.0.1:8765
 

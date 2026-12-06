@@ -6,7 +6,8 @@
   (and kept in `setup-code` in the data folder).
 * Forgotten password: `python -m app.auth reset` (e.g. via `docker exec`) clears it and prints a new setup code.
 * DM_PASSWORD, if set, is the password: it is hashed into auth.json at startup and can't be changed in the app.
-* DM_AUTH=off turns sign-in off entirely (only for a machine nobody else can reach).
+* DM_AUTH=off turns sign-in off entirely (only for a machine nobody else can reach). The library is then not
+  encrypted, because the password is what unlocks the encryption key (see app/vault.py).
 
 Sessions are stateless: the cookie holds the username and expiry, signed with HMAC-SHA256. The signing key is
 derived from a random secret (`session.key`) and the current password hash, so changing the password, resetting
@@ -26,7 +27,7 @@ import threading
 import time
 from urllib.parse import quote
 
-from . import config
+from . import config, vault
 
 log = logging.getLogger("document-manager.auth")
 
@@ -148,8 +149,14 @@ def _normalize_code(code: str) -> str:
     return "".join(c for c in code.upper() if c.isalnum())
 
 
-def complete_setup(code: str, username: str, password: str):
-    """Set the first password. Raises PermissionError for a wrong code, ValueError for other problems."""
+def recovery_key_required() -> bool:
+    """Setting a password on an already-encrypted library (after a reset) needs the recovery key."""
+    return vault.exists() or vault.library_looks_encrypted()
+
+
+def complete_setup(code: str, username: str, password: str, recovery_key: str = ""):
+    """Set the first password (and, for an encrypted library, re-key it with the recovery key). Raises
+    PermissionError for a wrong code or recovery key, ValueError for other problems."""
     with _lock:
         if current():
             raise ValueError("A password has already been set. Sign in instead.")
@@ -158,6 +165,13 @@ def complete_setup(code: str, username: str, password: str):
             raise PermissionError("That setup code isn't right. Copy it from the container log.")
         if problem := username_problem(username) or password_problem(password, username):
             raise ValueError(problem)
+        if recovery_key_required():
+            if not recovery_key.strip():
+                raise ValueError("This library is encrypted. Enter your recovery key to set a new password.")
+            try:
+                vault.recover(recovery_key, password)
+            except vault.BadRecoveryKey as e:
+                raise PermissionError(str(e)) from None
         save(username, password)
     log.info("Admin password set; sign-in is now required.")
 
@@ -170,6 +184,8 @@ def change_password(current_password: str, new_password: str):
             raise PermissionError("Your current password is incorrect.")
         if problem := password_problem(new_password, creds["username"]):
             raise ValueError(problem)
+        if vault.unlocked():
+            vault.set_password(new_password)  # the library key is re-wrapped first; the old password stops working
         save(creds["username"], new_password)
     log.info("Admin password changed; other sessions are signed out.")
 
@@ -403,6 +419,8 @@ def main(argv: list[str]) -> int:
         print("Password cleared and everyone signed out.\n")
         announce_setup_code(setup_code(create=True), out=sys.stdout)
         print("\nOpen Document Manager in your browser to set a new password. No restart needed.")
+        if recovery_key_required():
+            print("Your library is encrypted: you'll also need your recovery key.")
         return 0
     print(main.__doc__, file=sys.stderr)
     return 2

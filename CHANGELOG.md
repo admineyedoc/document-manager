@@ -9,6 +9,42 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-06
+
+Major version: once the library is encrypted, you can't roll back to 1.x (it can't read the encrypted library)
+unless you also restore a backup made before updating. After updating, **sign in once**: the library is encrypted,
+and you're shown a **recovery key to save**. From now on the library is locked after each restart until someone
+signs in (or `DM_PASSWORD` is set).
+
+### Added
+- **Encryption at rest.** Everything in the library folder is now encrypted: the database, document files,
+  thumbnails, trash, database snapshots and camera-scan photos. File names on disk are hidden too.
+  - The database uses SQLCipher 4 (AES-256 with HMAC-SHA512 on every page). Files use AES-256-GCM in authenticated
+    64 KiB chunks, with a fresh key for each file. A random 256-bit master key is stored only wrapped by the admin
+    password, using Argon2id.
+  - **The library is locked after every restart** until someone signs in. Scans wait in the inbox until then.
+    `DM_PASSWORD` unlocks it automatically at start.
+  - A **recovery key** is shown once when the library is encrypted, and again in ⚙ Settings → Sign-in → Show recovery
+    key. Setting a new password after `python -m app.auth reset` needs it. It also opens the library if `vault.json`
+    is lost.
+  - **Existing libraries are encrypted automatically** at the first sign-in after updating, with a progress page. It's
+    safe to interrupt; it continues at the next sign-in.
+  - `python -m app.export <folder>` writes a decrypted copy of the library. `python -m app.backup reimport` puts files
+    the database doesn't know back into the inbox. The command-line tools ask for the password, or take
+    `DM_PASSWORD` or `DM_RECOVERY_KEY`.
+  - `DM_AUTH=off` now also means no encryption, and an encrypted library won't start with it.
+- Interrupted file moves (renaming, trash, restore) are now always finished at the next start.
+
+### Changed
+- Uploads and scanner-inbox files are no longer copied unencrypted into the library folder: they're read into memory,
+  stored encrypted, and only then removed from the inbox. If the server stops in between, the file is still in the
+  inbox and is imported again.
+- Log lines no longer include document file names (container logs aren't encrypted).
+- You can't roll back to an earlier version once the library is encrypted, unless you restore a backup from before.
+- **Locked dependencies:** `requirements.txt` is now a lock file that pins every package, including sub-dependencies,
+  generated from `requirements.in` by pip-compile. Every build installs exactly the same packages, and Dependabot
+  proposes updates as tested pull requests. A new package release can no longer break a build overnight.
+
 ## [1.4.0] - 2026-12-04
 
 ### Added

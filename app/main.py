@@ -2,19 +2,17 @@
 import asyncio
 import logging
 import mimetypes
-import os
-import tempfile
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, auth, backup, config, db, extract, ocr, processor, scan, trash, watcher
+from . import ai, analyze, auth, backup, config, db, extract, lifecycle, ocr, processor, scan, trash, vault, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -28,13 +26,7 @@ async def lifespan(_app):
     enabled, inbox = watcher.settings_before_db()
     if enabled and (problem := config.write_problem(inbox, "the scanner inbox / DM_WATCH_DIR")):
         log.warning("%s\n  The library still works; only automatic imports from the inbox are affected.", problem)
-    db.init()
-    processor.recover(watcher.settings()[1])
-    trash.recover()
-    processor.resume_pending()
-    watcher.start()
-    backup.start()
-    trash.start()
+    lifecycle.startup()  # opens the library now, or once someone signs in and unlocks it
     yield
 
 
@@ -50,22 +42,64 @@ async def no_stale_ui(request, call_next):
     return response
 
 
-PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/api/login", "/api/logout", "/api/setup"}
+PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/api/login", "/api/logout", "/api/setup",
+                "/api/auth/state"}
+
+OPENING_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
+<title>Opening · Document Manager</title><link rel="stylesheet" href="/auth.css"></head>
+<body><main><div class="card"><h1>{title}</h1><p class="lead">{text}</p></div></main></body></html>"""
+
+
+def _not_ready_response(request):
+    """While the library is being opened (e.g. encrypted for the first time), or if opening failed."""
+    info = lifecycle.info()
+    if info["phase"] == "error":
+        title, text = "The library couldn't be opened", ("Error: " + info.get("error", "") +
+                                                          ". See the container log. Sign in again to retry.")
+        status = 500
+    elif enc := info.get("encrypting"):
+        title = "Encrypting your library…"
+        text = (f"{enc['done']} of {enc['total']} documents" if enc["step"] == "documents" and enc["total"]
+                else f"Step: {enc['step']}") + ". This happens once. The page refreshes by itself."
+        status = 503
+    else:
+        title, text, status = "Opening your library…", "This takes a moment. The page refreshes by itself.", 503
+    if request.url.path.startswith("/api/") or request.method != "GET":
+        return JSONResponse({"detail": f"{title} {text}", **info}, status_code=status, headers={"Retry-After": "2"})
+    from html import escape
+    return HTMLResponse(OPENING_PAGE.format(title=escape(title), text=escape(text)), status_code=status)
+
+
+def _locked_response(request):
+    """Signed in, but the server restarted since: the password is needed again to unlock the encryption key."""
+    if request.url.path.startswith("/api/") or request.method != "GET":
+        return JSONResponse({"detail": "The library is locked. Sign in again to unlock it.", "locked": True},
+                            status_code=401)
+    return RedirectResponse(auth.login_url(request), status_code=303)
 
 
 @app.middleware("http")
 async def require_login(request, call_next):
     """Browsers get the sign-in page (or the first-launch setup page); scripts may send HTTP Basic auth.
-    /healthz stays open for container health checks."""
+    /healthz stays open for container health checks. The encrypted library is unlocked by signing in."""
     path = request.url.path
-    if not auth.enabled() or path in PUBLIC_PATHS:
+    if path in PUBLIC_PATHS:
         return await call_next(request)
+    if not auth.enabled():
+        return await call_next(request) if lifecycle.ready() else _not_ready_response(request)
     if auth.current() is None:
         if path.startswith("/api/") or request.method != "GET":
             return JSONResponse({"detail": "Set an admin password first"}, status_code=401)
         return RedirectResponse(auth.login_url(request, "/setup"), status_code=303)
     session = auth.read_token(request.cookies.get(auth.COOKIE))
+    if session and not vault.unlocked():
+        return _locked_response(request)
+    if session and not lifecycle.ready():
+        return _not_ready_response(request)
     if session:
+        if path == "/" and not vault.recovery_key_saved():
+            return RedirectResponse("/recovery-key", status_code=303)
         response = await call_next(request)
         lifetime = auth.LONG_LIFETIME if session.get("r") else auth.SHORT_LIFETIME
         if session["exp"] - time.time() < lifetime / 2 and auth.read_token(request.cookies.get(auth.COOKIE)):
@@ -79,6 +113,16 @@ async def require_login(request, call_next):
             return JSONResponse({"detail": auth.too_many_message(wait)}, status_code=429,
                                 headers={"Retry-After": str(wait)})
         if await asyncio.to_thread(auth.basic_auth_ok, header):
+            if not vault.unlocked() or not lifecycle.ready():
+                import base64
+                password = base64.b64decode(header[6:]).decode("utf-8").partition(":")[2]
+                try:
+                    await asyncio.to_thread(lifecycle.unlock, password)
+                except vault.NeedRecovery as e:
+                    return JSONResponse({"detail": f"{e} Sign in in the browser and enter the recovery key.",
+                                         "recovery_needed": True}, status_code=409)
+                if not lifecycle.ready():
+                    return _not_ready_response(request)
             return await call_next(request)
         await auth.record_failure(ip)
     if path.startswith("/api/") or request.method != "GET":
@@ -92,6 +136,7 @@ class Login(BaseModel):
     username: str = ""
     password: str = ""
     remember: bool = False
+    recovery_key: str = ""
 
 
 class Setup(BaseModel):
@@ -99,6 +144,11 @@ class Setup(BaseModel):
     username: str = ""
     password: str = ""
     remember: bool = True
+    recovery_key: str = ""
+
+
+class PasswordCheck(BaseModel):
+    password: str = ""
 
 
 class PasswordChange(BaseModel):
@@ -136,6 +186,31 @@ def auth_css():
     return FileResponse(STATIC / "auth.css", media_type="text/css")
 
 
+@app.get("/recovery-key")
+def recovery_key_page():
+    return FileResponse(STATIC / "recovery.html", media_type="text/html")
+
+
+@app.get("/api/auth/state")
+def auth_state():
+    """For the sign-in and setup pages: is the library locked, and does setup need the recovery key?"""
+    return {"locked": auth.enabled() and not vault.unlocked(), "encrypted": vault.exists(),
+            "recovery_key_required": auth.enabled() and auth.current() is None and auth.recovery_key_required(),
+            "phase": lifecycle.phase()}
+
+
+async def _unlock_after_sign_in(password: str, recovery_key: str, ip: str):
+    """Unlock (or, the first time, encrypt) the library with the password just verified."""
+    try:
+        await asyncio.to_thread(lifecycle.unlock, password, recovery_key.strip() or None)
+    except vault.NeedRecovery:
+        raise HTTPException(409, "Your password is right, but it doesn't open the library's encryption key (it was "
+                                 "changed outside the app, or the key file is missing). Enter your recovery key.")
+    except vault.BadRecoveryKey as e:
+        await auth.record_failure(ip)
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/setup")
 async def setup(body: Setup, request: Request):
     if not auth.enabled():
@@ -144,14 +219,16 @@ async def setup(body: Setup, request: Request):
         raise HTTPException(409, "A password has already been set. Sign in instead.")
     ip = _rate_limit(request)
     try:
-        await asyncio.to_thread(auth.complete_setup, body.code, body.username.strip(), body.password)
+        await asyncio.to_thread(auth.complete_setup, body.code, body.username.strip(), body.password,
+                                body.recovery_key)
     except PermissionError as e:
         await auth.record_failure(ip)
-        log.warning("Wrong setup code from %s", ip)
+        log.warning("Wrong setup code or recovery key from %s", ip)
         raise HTTPException(401, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     auth.clear_failures(ip)
+    await _unlock_after_sign_in(body.password, "", ip)
     response = JSONResponse({"ok": True})
     auth.set_cookie(response, request, auth.make_token(body.remember), body.remember)
     return response
@@ -168,6 +245,8 @@ async def login(body: Login, request: Request):
         await auth.record_failure(ip)
         log.warning("Failed sign-in for %r from %s", body.username[:64], ip)
         raise HTTPException(401, "Incorrect username or password.")
+    if auth.enabled():
+        await _unlock_after_sign_in(body.password, body.recovery_key, ip)
     auth.clear_failures(ip)
     response = JSONResponse({"ok": True})
     auth.set_cookie(response, request, auth.make_token(body.remember), body.remember)
@@ -205,7 +284,39 @@ async def change_password(body: PasswordChange, request: Request):
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True, "version": config.VERSION, "commit": config.COMMIT}
+    return {"ok": True, "version": config.VERSION, "commit": config.COMMIT, "phase": lifecycle.phase()}
+
+
+# ----------------------------------------------------------------------------- recovery key
+
+@app.get("/api/vault/recovery-key")
+def get_recovery_key():
+    """Shown once without a password, right after the library is encrypted, until marked as saved."""
+    if not vault.exists():
+        raise HTTPException(404, "The library isn't encrypted")
+    if vault.recovery_key_saved():
+        raise HTTPException(403, "Enter your password to see the recovery key.")
+    return {"key": vault.recovery_key(), "saved": False}
+
+
+@app.post("/api/vault/recovery-key")
+async def reveal_recovery_key(body: PasswordCheck, request: Request):
+    if not vault.exists():
+        raise HTTPException(404, "The library isn't encrypted")
+    ip = _rate_limit(request)
+    creds = auth.current() or {}
+    if not await asyncio.to_thread(auth.check_credentials, creds.get("username", ""), body.password):
+        await auth.record_failure(ip)
+        raise HTTPException(400, "That password is incorrect.")
+    auth.clear_failures(ip)
+    return {"key": vault.recovery_key(), "saved": vault.recovery_key_saved()}
+
+
+@app.post("/api/vault/recovery-key/saved")
+def recovery_key_saved():
+    if vault.exists():
+        vault.mark_recovery_key_saved()
+    return {"ok": True}
 
 
 def _not_in_trash(doc: dict):
@@ -236,15 +347,12 @@ async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze
         if ext not in allowed:
             results.append({"file": name, "error": f"Unsupported file type '{ext}'"})
             continue
-        with tempfile.NamedTemporaryFile(delete=False, dir=config.INCOMING_DIR, suffix=ext) as tmp:
-            while chunk := await f.read(1 << 20):
-                tmp.write(chunk)
+        data = await f.read()  # kept in memory: nothing is written to disk until it's encrypted
         try:
-            doc, dup = processor.ingest(Path(tmp.name), name, mode)
+            doc, dup = await asyncio.to_thread(processor.ingest, data, name, mode)
             results.append({"file": name, "id": doc["id"], "duplicate": dup, "document": doc})
         except Exception as e:
-            log.exception("Ingest failed for %s", name)
-            Path(tmp.name).unlink(missing_ok=True)
+            log.exception("Ingest failed for %s", vault.shown(name))
             results.append({"file": name, "error": str(e)})
     return {"results": results}
 
@@ -252,28 +360,21 @@ async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze
 async def _upload_combined(files: list[UploadFile], mode: str) -> dict:
     from datetime import datetime
     name = f"Camera scan {datetime.now():%Y-%m-%d %H%M%S}.pdf"
-    temps: list[Path] = []
+    images: list[bytes] = []
     try:
         for f in files:
             ext = Path(f.filename or "").suffix.lower()
             if ext not in config.IMAGE_EXTS:
                 return {"file": name, "error": f"Only images can be combined ('{f.filename}' isn't one)"}
-            with tempfile.NamedTemporaryFile(delete=False, dir=config.INCOMING_DIR, suffix=ext) as tmp:
-                while chunk := await f.read(1 << 20):
-                    tmp.write(chunk)
-            temps.append(Path(tmp.name))
-        if not temps:
+            images.append(await f.read())
+        if not images:
             return {"file": name, "error": "No pages"}
-        pdf = config.INCOMING_DIR / f"combined-{os.getpid()}-{temps[0].stem}.pdf"
-        extract.images_to_pdf(temps, pdf)
-        doc, dup = processor.ingest(pdf, name, mode)
-        return {"file": name, "id": doc["id"], "duplicate": dup, "pages": len(temps), "document": doc}
+        pdf = await asyncio.to_thread(extract.images_to_pdf, images)
+        doc, dup = await asyncio.to_thread(processor.ingest, pdf, name, mode)
+        return {"file": name, "id": doc["id"], "duplicate": dup, "pages": len(images), "document": doc}
     except Exception as e:
-        log.exception("Combining %d camera pages failed", len(temps))
+        log.exception("Combining %d camera pages failed", len(images))
         return {"file": name, "error": str(e)}
-    finally:
-        for t in temps:
-            t.unlink(missing_ok=True)
 
 
 # ----------------------------------------------------------------------------- camera scan
@@ -376,17 +477,16 @@ async def scan_save(body: ScanSave):
     if body.mode not in ("analyze", "asis"):
         raise HTTPException(400, "Bad mode")
     name = f"Camera scan {datetime.now():%Y-%m-%d %H%M%S}.pdf"
-    temps: list[Path] = []
 
-    def build() -> Path:
+    def build() -> bytes:
+        import io
+        pages = []
         for p in body.pages:
             page = scan.render(scan.load(p.token), p.corners, p.filter, p.rotate)
-            tmp = scan.SCANS_DIR / f"page-{p.token}-{len(temps)}.jpg"
-            temps.append(tmp)
-            page.save(tmp, quality=88)
-        pdf = scan.SCANS_DIR / f"combined-{body.pages[0].token}.pdf"
-        extract.images_to_pdf(temps, pdf)
-        return pdf
+            buf = io.BytesIO()
+            page.save(buf, format="JPEG", quality=88)
+            pages.append(buf.getvalue())
+        return extract.images_to_pdf(pages)
     try:
         pdf = await asyncio.to_thread(build)
         doc, dup = await asyncio.to_thread(processor.ingest, pdf, name, body.mode)
@@ -395,9 +495,6 @@ async def scan_save(body: ScanSave):
     except Exception as e:
         log.exception("Saving a %d-page camera scan failed", len(body.pages))
         return {"file": name, "error": str(e)}
-    finally:
-        for t in temps:
-            t.unlink(missing_ok=True)
     for p in body.pages:
         scan.discard(p.token)
     return {"file": name, "id": doc["id"], "duplicate": dup, "pages": len(body.pages), "document": doc}
@@ -436,9 +533,13 @@ def get_file(doc_id: int, download: bool = False):
     path = processor.abs_path(doc)
     if not path.exists():
         raise HTTPException(404, "File missing on disk")
-    media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media, filename=doc["stored_name"],
-                        content_disposition_type="attachment" if download else "inline")
+    media = mimetypes.guess_type(doc["stored_name"] or "")[0] or "application/octet-stream"
+    from urllib.parse import quote
+    name = doc["stored_name"] or f"document-{doc_id}{doc['ext'] or ''}"
+    disposition = "attachment" if download else "inline"
+    return Response(vault.read_bytes(path), media_type=media, headers={
+        "Content-Disposition": f"{disposition}; filename*=utf-8''{quote(name)}",
+        "Cache-Control": "private, no-store"})
 
 
 @app.get("/api/documents/{doc_id}/thumb")
@@ -446,7 +547,7 @@ def get_thumb(doc_id: int):
     p = processor.thumb_path(doc_id)
     if not p.exists():
         raise HTTPException(404, "No thumbnail")
-    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-cache"})
+    return Response(vault.read_bytes(p), media_type="image/png", headers={"Cache-Control": "private, no-cache"})
 
 
 @app.get("/api/facets")
@@ -585,6 +686,7 @@ def get_settings():
         "commit": config.COMMIT,
         "auth": {"enabled": auth.enabled(), "env_managed": auth.env_managed(),
                  "username": (auth.current() or {}).get("username")},
+        "encryption": vault.status(),
     }
 
 

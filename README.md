@@ -27,15 +27,44 @@ asks for a **setup code** that is printed in the container log (`docker compose 
 `auth.json` in the library folder; change it in ⚙ Settings → Sign-in.
 
 - **Forgot the password:** `docker compose exec document-manager python -m app.auth reset` clears it, signs everyone out and
-  prints a new setup code. No restart needed.
+  prints a new setup code. No restart needed. Setting the new password also needs your **recovery key** (see below).
 - **Password in config instead:** set `DM_PASSWORD` (and optionally `DM_USERNAME`). It then can't be changed in Settings.
   If you set it before this sign-in page existed, it keeps working: on first start it is saved (hashed), and you can
   then remove it from your compose file.
-- **No sign-in at all:** `DM_AUTH=off`, only for a machine nobody else can reach.
+- **No sign-in at all:** `DM_AUTH=off`, only for a machine nobody else can reach. The library is then **not encrypted**,
+  and an already-encrypted library refuses to start this way.
 - Scripts can sign in with HTTP Basic auth, e.g. `curl -u admin:… http://…/api/documents`.
 
 > **Security:** use HTTPS (a reverse proxy, Cloudflare Tunnel, or Tailscale) whenever other devices reach the app.
 > Five wrong passwords or setup codes from one address lock it out for 15 minutes.
+
+### Encryption at rest
+
+Everything in the library folder is encrypted: the database (document details, full-text index, settings), every
+document file, thumbnails, the trash, database snapshots and camera-scan photos. A stolen NAS, a pulled disk, or a copy
+of the folder (Hyper Backup, cloud sync) reveals nothing, not even file names.
+
+- **How:** one random 256-bit master key. The database uses **SQLCipher 4**: each page is encrypted with AES-256 and
+  authenticated with HMAC-SHA512. Files use **AES-256-GCM** in 64 KiB authenticated chunks, with a fresh key for
+  every file, so any tampering or truncation is detected. File names on disk are a keyed hash (`files/3f9c…`).
+  The master key is stored only wrapped by your password, using **Argon2id** (64 MiB, 3 passes), in `vault.json`.
+- **After a restart the library is locked** until you sign in. Until then nothing is imported, and scans wait in the
+  inbox. The sign-in page says when this is the case. (If you set `DM_PASSWORD`, the library unlocks itself at start,
+  but then anyone who can read your compose file can unlock it.)
+- **Recovery key:** when the library is first encrypted, you're shown a recovery key (14 groups of 4 characters). Save
+  it in a password manager or on paper, **not** on the NAS. It's the only way back in if you forget the password,
+  and it also works if `vault.json` is lost. You can show it again in ⚙ Settings → Sign-in → **Show recovery key**.
+  Without the password or the recovery key, **nobody can recover your documents**.
+- **Existing libraries** are encrypted automatically, once, the first time you sign in after updating. A progress page
+  is shown while it runs. If it's interrupted, it continues at the next sign-in. Copies made before that (Hyper Backup
+  versions, Synology snapshots of the shared folder) still hold the unencrypted files: delete them once you have a
+  new encrypted backup if that matters to you.
+- **Getting your files out:** `docker exec -it document-manager python -m app.export /data/export` writes a decrypted
+  copy (documents under their readable names, plus an unencrypted `documents.db`). Delete it when you're done.
+- Not covered: the scanner inbox (the scanner writes plain files there; they're removed as soon as they're imported),
+  data in memory while the app runs, and anything sent to the AI fallback. `DM_AUTH=off` means no encryption.
+- **Command-line tools** (`app.backup`, `app.export`) ask for the password; run them with `docker exec -it`, or pass
+  `-e DM_PASSWORD=…` or `-e DM_RECOVERY_KEY=…`.
 
 Prebuilt multi-arch images (amd64 and arm64) are published to `ghcr.io/admineyedoc/document-manager`:
 
@@ -87,7 +116,8 @@ this test on every push.
    You can also force it per document with **Re-analyze with AI**.
 5. **Rename & file** – `data/files/<year>/<date>_<Sender>_<Type>[_<amount>].<ext>`,
    e.g. `2026-03-14_Acme-Plumbing-LLC_Invoice_1545.00.pdf`. Editing details in the UI renames the file again
-   (uncheck "Rename file" to keep the name).
+   (uncheck "Rename file" to keep the name). This is the name you see in the app and get when you download the
+   document. On disk the file is encrypted under a hidden name (see [Encryption at rest](#encryption-at-rest)).
 
 ## Scanner inbox (ScanSnap or any scanner)
 
@@ -180,10 +210,11 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 
 | Var | Default | |
 |---|---|---|
-| `DM_DATA_DIR` | `/data` | database, filed documents, thumbnails |
+| `DM_DATA_DIR` | `/data` | database, filed documents, thumbnails (all encrypted) |
 | `DM_HOST` | `0.0.0.0` | address inside the container |
 | `DM_AUTH` | `on` | `off` disables sign-in entirely |
-| `DM_PASSWORD` | *(none)* | optional: fixes the password in config instead of setting it on first launch. Changing it signs everyone out |
+| `DM_PASSWORD` | *(none)* | optional: fixes the password in config instead of setting it on first launch. Changing it signs everyone out. Also unlocks the encrypted library at start |
+| `DM_RECOVERY_KEY` | *(none)* | only for command-line tools (`app.backup`, `app.export`): unlocks with the recovery key. Don't put it in the compose file |
 | `DM_USERNAME` | `admin` | username, used with `DM_PASSWORD` |
 | `DM_SECRET_KEY` | *(random, saved as `data/session.key`)* | signs session cookies; set it only to manage the key yourself |
 | `DM_PORT` | `8765` | |
@@ -207,14 +238,31 @@ app/ocr.py        Tesseract OCR + orientation detection
 app/analyze.py    local classification & metadata rules, filename builder
 app/ai.py         Claude fallback (structured output)
 app/backup.py     database snapshots + library consistency check
-app/db.py         SQLite schema, FTS5 search, facets
+app/vault.py      encryption at rest: keys, recovery key, encrypted file format, hidden file names
+app/migrate.py    one-time encryption of an existing library
+app/lifecycle.py  locked → opening → ready: unlock at sign-in, then start background work
+app/export.py     decrypted copy of the library (python -m app.export)
+app/trash.py      trash: move, restore, 30-day clean-up
+app/db.py         SQLite (SQLCipher) schema, FTS5 search, facets
 app/static/       single-page UI (no build step)
 tests/            end-to-end smoke test
 docs/             maintenance (backup/restore) guide
 synology/         Container Manager project + setup guide
 Dockerfile, docker-compose.yml, .github/workflows/docker.yml
 data/, inbox/     library and scanner inbox for docker compose (git-ignored)
+requirements.in   Python packages the app uses directly (edit this one)
+requirements.txt  lock file: every package pinned, generated by pip-compile (don't edit by hand)
 CHANGELOG.md      release notes; LICENSE (MIT)
+```
+
+## Updating Python packages
+
+The image installs exactly what `requirements.txt` lists, so builds are repeatable. Dependabot updates it weekly in
+pull requests, each tested by the Docker build. To change packages by hand, edit `requirements.in`, then regenerate the lock:
+
+```
+pip install pip-tools
+pip-compile --strip-extras --no-emit-index-url requirements.in
 ```
 
 ## License

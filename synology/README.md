@@ -31,9 +31,18 @@ Open `http://<nas-ip>:8765`. The first time, it asks you to create the admin acc
 
 You're signed in. Change the password later in ⚙ Settings → Sign-in.
 
+3. **Save the recovery key.** Next, the app shows your library's **recovery key**. Everything in the data folder is
+   encrypted with a key that only your password, or this recovery key, can unlock. Save it in a password manager or
+   print it, and keep it off the NAS. Without the password or this key, nobody can read your documents again.
+
+**After the NAS restarts** (or the container is updated), the library is **locked** until you sign in once. Until then,
+scans wait in the Scans folder, and they're imported as soon as you sign in. To have it unlock itself instead, set
+`DM_PASSWORD` in the compose file. That's less safe: anyone who can read the project's compose file can then unlock
+the library.
+
 - **Forgot the password:** open the container's terminal in Container Manager (or SSH in and run
   `sudo docker exec -it document-manager sh`), then run `python -m app.auth reset`. It signs everyone out and prints a new
-  setup code; reload the app to set a new password.
+  setup code; reload the app to set a new password. You'll also need your **recovery key**.
 - **Already had `DM_PASSWORD` in your compose file?** Updating keeps it working: on first start the password is saved
   (hashed) in the data folder. You can then delete the `DM_USERNAME` and `DM_PASSWORD` lines from the project and rebuild it,
   so the password isn't kept in plain text. While `DM_PASSWORD` is set, the password can't be changed in Settings.
@@ -95,12 +104,19 @@ alone. Synology's own folders (`@eaDir` thumbnails, `#recycle`) and hidden folde
 - **Over SSH:** `cd /volume1/docker/document-manager && sudo docker compose pull && sudo docker compose up -d`
 
 Your library lives in the data folder and survives updates. Press **Back up now** in ⚙ Settings → Backup first.
+After an update, sign in once to unlock the library.
+
+**Updating from a version without encryption:** the first sign-in after the update encrypts the library. A progress page
+shows while it runs, which takes about a minute per few hundred documents. Then you're shown the recovery key to save.
+Older Hyper Backup versions and Btrfs snapshots of the shared folder still hold the unencrypted files. Once a new
+backup has run, you can delete the old versions if that matters to you.
 
 **Choosing the image tag:**
 - **`:latest`:** recommended; always the newest release.
 - **`:1`:** stays on 1.x. A 2.0 release may need manual steps, so you choose when to switch.
 - **`:1.0.0`:** pinned to one release. To roll back after a bad update, set the previous version in the compose `image:`
-  line and rebuild the project.
+  line and rebuild the project. You can't roll back to a version from before encryption (it can't read the encrypted
+  library), unless you also restore the data folder from a backup made before the update.
 
 ## Performance
 
@@ -117,5 +133,8 @@ skip OCR and are nearly instant.
   on the shared folder.
 - **"Cannot write to /inbox" warning:** same fix for the Scans folder. The library keeps working meanwhile; only automatic
   imports stop.
-- **Nothing gets imported:** in ⚙ Settings, check that the scanner inbox shows `/inbox`. That's the path inside the container.
+- **Nothing gets imported:** after a NAS restart the library stays locked until you sign in. Open the app and sign in.
+  Otherwise, in ⚙ Settings, check that the scanner inbox shows `/inbox`. That's the path inside the container.
+- **"Your password is right, but it doesn't open the library's encryption key":** the password was changed outside the
+  app (in `DM_PASSWORD`), or `vault.json` is missing from the data folder. Enter your recovery key on the sign-in page once.
 - **Logs:** Container Manager → Container → document-manager → Log.

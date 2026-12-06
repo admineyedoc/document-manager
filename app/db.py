@@ -1,11 +1,12 @@
 """SQLite storage with an FTS5 full-text index over document metadata and content."""
 import re
-import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from . import config
+import sqlcipher3.dbapi2 as sqlite3  # SQLite with SQLCipher encryption; plain SQLite when no key is set
+
+from . import config, vault
 
 _lock = threading.RLock()
 
@@ -91,14 +92,37 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def connect(path=None, readonly=False, **kw) -> sqlite3.Connection:
+    """Open the library database (or a snapshot of it), with the encryption key when the library is encrypted.
+    Raises vault.Locked while the library is locked."""
+    path = path or config.DB_PATH
+    if vault.exists() and not vault.unlocked():
+        raise vault.Locked("The library is locked")
+    target = f"file:{path}?mode=ro" if readonly else str(path)
+    conn = sqlite3.connect(target, uri=readonly, **kw)
+    if vault.unlocked():
+        conn.execute(f"PRAGMA key = \"x'{vault.db_key_hex()}'\"")
+    conn.execute("PRAGMA temp_store=MEMORY")  # sorts and temporary indexes never spill to disk unencrypted
+    return conn
+
+
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(config.DB_PATH, timeout=30, check_same_thread=False)
+    conn = connect(timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
 _conn = None
+
+
+def close():
+    """Close the shared connection (the next tx() reopens it); used when the database file is replaced."""
+    global _conn
+    with _lock:
+        if _conn is not None:
+            _conn.close()
+            _conn = None
 
 
 @contextmanager
@@ -125,6 +149,8 @@ def init():
         if "deleted_at" not in cols:  # trash (1.4.0): when it was moved to the trash, and where it came from
             c.execute("ALTER TABLE documents ADD COLUMN deleted_at TEXT")
             c.execute("ALTER TABLE documents ADD COLUMN trashed_from TEXT")
+        if "moving_from" not in cols:  # set while a file moves (rename, trash, restore), so recover() can finish it
+            c.execute("ALTER TABLE documents ADD COLUMN moving_from TEXT")
         c.execute("CREATE INDEX IF NOT EXISTS idx_docs_deleted ON documents(deleted_at)")
 
 
@@ -161,7 +187,7 @@ def insert_document(**fields) -> int:
 UPDATABLE = {
     "stored_name", "stored_path", "pages", "title", "doc_type", "correspondent", "doc_date", "amount",
     "account", "tags", "summary", "notes", "content", "status", "method", "confidence", "ocr_confidence",
-    "ai_used", "ai_reason", "needs_review", "error", "import_mode", "deleted_at", "trashed_from",
+    "ai_used", "ai_reason", "needs_review", "error", "import_mode", "deleted_at", "trashed_from", "moving_from",
 }
 
 
@@ -204,6 +230,12 @@ def pending_documents() -> list[dict]:
         return [dict(r) for r in c.execute(
             "SELECT id, sha256, ext, size, original_name, stored_path FROM documents "
             "WHERE status IN ('queued','processing') AND deleted_at IS NULL ORDER BY id")]
+
+
+def moving_documents() -> list[dict]:
+    with tx() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id, stored_path, moving_from FROM documents WHERE moving_from IS NOT NULL")]
 
 
 def stored_paths() -> set[str]:

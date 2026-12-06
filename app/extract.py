@@ -7,7 +7,7 @@ from pathlib import Path
 import pymupdf
 from PIL import Image, ImageOps
 
-from . import config, ocr
+from . import config, ocr, vault
 
 log = logging.getLogger(__name__)
 
@@ -28,8 +28,20 @@ class Extraction:
         return self.page_texts[0] if self.page_texts else self.text[:3000]
 
 
-def load_image(path: Path) -> Image.Image:
-    img = Image.open(path)
+# Library files are read through the vault (decrypted in memory) and recognized by their contents, because an
+# encrypted library stores them under names without an extension.
+
+def is_pdf(data: bytes) -> bool:
+    return b"%PDF-" in data[:1024]
+
+
+def open_pdf(data: bytes) -> pymupdf.Document:
+    return pymupdf.open(stream=data, filetype="pdf")
+
+
+def load_image(source: Path | bytes) -> Image.Image:
+    data = source if isinstance(source, bytes) else vault.read_bytes(source)
+    img = Image.open(io.BytesIO(data))
     img = ImageOps.exif_transpose(img)
     if getattr(img, "n_frames", 1) > 1:
         img.seek(0)
@@ -37,17 +49,17 @@ def load_image(path: Path) -> Image.Image:
 
 
 def extract(path: Path) -> Extraction:
-    ext = path.suffix.lower()
-    if ext in config.PDF_EXTS:
-        return _extract_pdf(path)
-    return _extract_image(path)
+    data = vault.read_bytes(path)
+    if is_pdf(data):
+        return _extract_pdf(data)
+    return _extract_image(data)
 
 
-def _extract_image(path: Path) -> Extraction:
-    img = load_image(path)
+def _extract_image(data: bytes) -> Extraction:
+    img = load_image(data)
     # Multi-page TIFFs: OCR every frame
     texts, confs, rotation = [], [], 0
-    src = Image.open(path)
+    src = Image.open(io.BytesIO(data))
     n = getattr(src, "n_frames", 1)
     if n == 1:
         t, c, rotation = ocr.ocr_image_oriented(img)
@@ -67,10 +79,10 @@ def _extract_image(path: Path) -> Extraction:
     return Extraction(text=text, pages=n, method="ocr", ocr_confidence=conf, ocr_pages=len(texts), page_texts=texts)
 
 
-def _extract_pdf(path: Path) -> Extraction:
+def _extract_pdf(data: bytes) -> Extraction:
     page_texts, confs, rotations = [], [], {}
     text_pages = ocr_pages = 0
-    with pymupdf.open(path) as doc:
+    with open_pdf(data) as doc:
         n = doc.page_count
         for i, page in enumerate(doc):
             t = page.get_text("text", sort=True).strip()
@@ -102,48 +114,50 @@ def _extract_pdf(path: Path) -> Extraction:
 
 
 def make_thumbnail(path: Path, out: Path, width=360):
-    ext = path.suffix.lower()
-    if ext in config.PDF_EXTS:
-        with pymupdf.open(path) as doc:
+    data = vault.read_bytes(path)
+    if is_pdf(data):
+        with open_pdf(data) as doc:
             if doc.page_count == 0:
                 return
             page = doc[0]
             zoom = width / max(page.rect.width, 1)
-            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
-            pix.save(str(out))
+            png = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("png")
     else:
-        img = load_image(path)
+        img = load_image(data)
         img.thumbnail((width, width * 2))
-        img.save(out, format="PNG")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        png = buf.getvalue()
+    vault.write_bytes(out, png)
 
 
 def straighten_pdf(path: Path, rotations: dict[int, int]):
-    """Set /Rotate on scanned pages that OCR found sideways or upside down (lossless)."""
-    tmp = path.with_suffix(".tmp.pdf")
-    with pymupdf.open(path) as doc:
+    """Set /Rotate on scanned pages that OCR found sideways or upside down (lossless). The file is replaced
+    atomically, so an interrupted save can't damage the original."""
+    with open_pdf(vault.read_bytes(path)) as doc:
         for i, ccw in rotations.items():
             page = doc[i]
             page.set_rotation((page.rotation + (360 - ccw)) % 360)  # PDF rotation is clockwise
-        doc.save(tmp, garbage=1, deflate=True)
-    tmp.replace(path)
+        out = doc.tobytes(garbage=1, deflate=True)
+    vault.write_bytes(path, out)
 
 
 def straighten_image(path: Path, angle: int):
-    """Rotate a stored image file so it reads upright. Writes a temporary file and swaps it in, so an
-    interrupted save can't damage the original."""
-    tmp = path.with_name(f"{path.stem}.tmp{path.suffix}")
-    with Image.open(path) as im:
+    """Rotate a stored image file so it reads upright (replaced atomically)."""
+    with Image.open(io.BytesIO(vault.read_bytes(path))) as im:
+        fmt = im.format or "PNG"
         img = ImageOps.exif_transpose(im).rotate(angle, expand=True)
-    if path.suffix.lower() in (".jpg", ".jpeg"):
-        img.convert("RGB").save(tmp, quality=92)
+    buf = io.BytesIO()
+    if fmt == "JPEG":
+        img.convert("RGB").save(buf, format="JPEG", quality=92)
     else:
-        img.save(tmp)
-    tmp.replace(path)
+        img.save(buf, format=fmt)
+    vault.write_bytes(path, buf.getvalue())
 
 
-def images_to_pdf(paths: list[Path], out: Path, page_width_pt: float = 612.0):
+def images_to_pdf(images: list[bytes], page_width_pt: float = 612.0) -> bytes:
     """Combine photos/scans into one PDF, one image per page (letter width, height follows the photo).
-    Photos are upright (EXIF), capped at 3000px and stored as JPEG to keep the file small."""
+    Photos are upright (EXIF), capped at 3000px and stored as JPEG to keep the file small. All in memory."""
     try:
         import pillow_heif
         pillow_heif.register_heif_opener()
@@ -151,8 +165,8 @@ def images_to_pdf(paths: list[Path], out: Path, page_width_pt: float = 612.0):
         pass
     doc = pymupdf.open()
     try:
-        for p in paths:
-            with Image.open(p) as im:
+        for data in images:
+            with Image.open(io.BytesIO(data)) as im:
                 img = ImageOps.exif_transpose(im)
                 img = img.convert("L") if img.mode in ("L", "LA", "1") else img.convert("RGB")  # keep grayscale small
             img.thumbnail((3000, 3000))
@@ -161,6 +175,6 @@ def images_to_pdf(paths: list[Path], out: Path, page_width_pt: float = 612.0):
             w, h = img.size
             page = doc.new_page(width=page_width_pt, height=page_width_pt * h / w)
             page.insert_image(page.rect, stream=buf.getvalue())
-        doc.save(out, garbage=3, deflate=True)
+        return doc.tobytes(garbage=3, deflate=True)
     finally:
         doc.close()

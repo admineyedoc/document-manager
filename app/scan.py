@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import config
+from . import config, vault
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,9 @@ def store(data: bytes) -> tuple[str, Image.Image]:
         img = ImageOps.exif_transpose(im).convert("RGB")
     img.thumbnail((MAX_SIDE, MAX_SIDE))
     token = secrets.token_hex(16)
-    img.save(_path(token), quality=92)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=92)
+    vault.write_bytes(_path(token), buf.getvalue())
     return token, img
 
 
@@ -57,7 +59,7 @@ def load(token: str) -> Image.Image:
     p = _path(token)
     if not p.exists():
         raise FileNotFoundError("This scanned page has expired; please take it again")
-    with Image.open(p) as im:
+    with Image.open(io.BytesIO(vault.read_bytes(p))) as im:
         return im.convert("RGB")
 
 

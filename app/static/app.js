@@ -953,6 +953,12 @@ async function openSettings() {
   $("#account-user").textContent = s.auth.username || "";
   $("#change-password").hidden = s.auth.env_managed;
   $("#account-note").hidden = !s.auth.env_managed;
+  const enc = s.encryption || {};
+  $("#encryption-row").hidden = !s.auth.enabled;
+  $("#encryption-text").textContent = enc.enabled
+    ? "🔒 Library encrypted (AES-256). Your password unlocks it after a restart."
+    : "Library not encrypted.";
+  $("#show-recovery").hidden = !enc.enabled;
   $("#app-version").textContent = `Document Manager ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}
   $("#settings").showModal();
@@ -1019,7 +1025,7 @@ async function checkLibrary() {
         : `<div class="bad">⚠ Database damaged: ${esc(r.integrity)} — restore a snapshot (see docs/MAINTENANCE.md)</div>`,
       r.missing.length ? `<div class="bad">⚠ ${r.missing.length} document file(s) missing — restore them from a backup:</div>`
         + list(r.missing, (m) => `<li>#${m.id} ${esc(m.path)}</li>`) : "",
-      r.unknown.length ? `<div class="bad">⚠ ${r.unknown.length} file(s) not in the database — move them to the inbox's <i>Import as-is</i> folder:</div>`
+      r.unknown.length ? `<div class="bad">⚠ ${r.unknown.length} file(s) not in the database — add them back with <code>python -m app.backup reimport</code>${r.encrypted ? "" : " or move them to the inbox's <i>Import as-is</i> folder"}:</div>`
         + list(r.unknown, (p) => `<li>${esc(p)}</li>`) : "",
       !r.missing.length && !r.unknown.length ? '<div class="ok">✓ Every document file is present and accounted for</div>' : "",
     ].join("");

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6fde">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Recovery key · Document Manager</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='6' y='3' width='20' height='26' rx='3' fill='%232f6fde'/><rect x='10' y='10' width='12' height='2' fill='white'/><rect x='10' y='15' width='12' height='2' fill='white'/><rect x='10' y='20' width='8' height='2' fill='white'/></svg>">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main class="wide">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect x="6" y="3" width="20" height="26" rx="3" fill="currentColor"/><rect x="10" y="10" width="12" height="2" fill="var(--panel)"/><rect x="10" y="15" width="12" height="2" fill="var(--panel)"/><rect x="10" y="20" width="8" height="2" fill="var(--panel)"/></svg>
+      <span>Document Manager</span>
+    </div>
+
+    <form class="card" id="ask" hidden novalidate>
+      <h1>Show the recovery key</h1>
+      <p class="lead">Enter your password to see your library's recovery key.</p>
+      <div class="error" id="ask-error" role="alert" hidden></div>
+      <label>Password
+        <input type="password" id="password" autocomplete="current-password" required>
+      </label>
+      <button class="submit" type="submit" id="ask-submit">Show recovery key</button>
+      <div class="hint"><a href="/">Back to the library</a></div>
+    </form>
+
+    <div class="card" id="show" hidden>
+      <h1 id="show-title">Save your recovery key</h1>
+      <p class="lead" id="show-lead">Your library is now encrypted. Your password unlocks it. If you forget the password, only
+        this key can open your documents again. Nobody, including the app, can recover them without it.</p>
+      <div class="recovery-key" id="key" aria-label="Recovery key"></div>
+      <div class="key-actions">
+        <button type="button" class="ghost" id="copy">Copy</button>
+        <button type="button" class="ghost" id="download">Download as text file</button>
+        <button type="button" class="ghost" id="print">Print</button>
+      </div>
+      <p class="field-note">Keep it somewhere safe and away from the NAS: in a password manager, or printed in a drawer.
+        Don't store it in the library folder.</p>
+      <label class="check" id="ack-row"><input type="checkbox" id="ack"> I've saved my recovery key</label>
+      <button class="submit" id="done" type="button">Continue to the library</button>
+    </div>
+  </main>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+    let key = "";
+
+    function show(k, firstTime) {
+      key = k;
+      $("key").textContent = k;
+      $("ask").hidden = true;
+      $("show").hidden = false;
+      if (!firstTime) {
+        $("show-title").textContent = "Your recovery key";
+        $("show-lead").textContent = "If you forget your password, this key is the only way to open your documents again.";
+        $("ack-row").hidden = true;
+        $("done").disabled = false;
+      } else {
+        $("done").disabled = true;
+      }
+    }
+
+    async function start() {
+      const res = await fetch("/api/vault/recovery-key");
+      if (res.status === 401) { location.href = "/login?next=/recovery-key"; return; }
+      if (res.ok) { show((await res.json()).key, true); return; }
+      if (res.status === 404) { location.replace("/"); return; }
+      $("ask").hidden = false;
+      $("password").focus();
+    }
+
+    $("ask").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = $("ask-error");
+      err.hidden = true;
+      $("ask-submit").disabled = true;
+      try {
+        const res = await fetch("/api/vault/recovery-key", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: $("password").value }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (res.ok) { show(j.key, !j.saved); return; }
+        if (res.status === 401) { location.href = "/login?next=/recovery-key"; return; }
+        err.textContent = j.detail || "That didn't work.";
+        err.hidden = false;
+        $("password").select();
+      } catch {
+        err.textContent = "Can't reach the server.";
+        err.hidden = false;
+      }
+      $("ask-submit").disabled = false;
+    });
+
+    $("ack").addEventListener("change", () => { $("done").disabled = !$("ack").checked; });
+
+    $("copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(key); $("copy").textContent = "Copied"; }
+      catch { getSelection().selectAllChildren($("key")); }
+    });
+
+    $("download").addEventListener("click", () => {
+      const text = `Document Manager — recovery key\n\n${key}\n\nThis key opens your encrypted document library if the password is lost.\n` +
+        `Use it on the setup page after "python -m app.auth reset", or with DM_RECOVERY_KEY for the command-line tools.\n` +
+        `Saved ${new Date().toISOString().slice(0, 10)} from ${location.host}.\n`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+      a.download = "document-manager-recovery-key.txt";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    $("print").addEventListener("click", () => print());
+
+    $("done").addEventListener("click", async () => {
+      if (!$("ack-row").hidden) {
+        await fetch("/api/vault/recovery-key/saved", { method: "POST" }).catch(() => {});
+      }
+      location.replace("/");
+    });
+
+    start();
+  </script>
+</body>
+</html>

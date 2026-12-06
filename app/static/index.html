@@ -222,7 +222,8 @@
         <details id="backup-snapshots"><summary class="small"></summary><ul class="snap-list"></ul></details>
         <div class="muted small">Snapshots are consistent copies of the database (all document details and search text),
           kept in the library's <i>backups</i> folder. They don't include the document files: also back up the whole
-          library folder, e.g. with Hyper Backup on a Synology.</div>
+          library folder, e.g. with Hyper Backup on a Synology. In an encrypted library, snapshots and files stay
+          encrypted in backups, so keep your recovery key safe.</div>
       </fieldset>
       <fieldset class="watch-box account-box" id="account-box" hidden>
         <legend>Sign-in</legend>
@@ -232,6 +233,10 @@
             <button type="button" class="btn subtle" id="change-password">Change password…</button>
             <button type="button" class="btn subtle" id="sign-out">Sign out</button>
           </span>
+        </div>
+        <div class="small encryption-row" id="encryption-row" hidden>
+          <span id="encryption-text"></span>
+          <a href="/recovery-key" class="btn subtle" id="show-recovery">Show recovery key…</a>
         </div>
         <div class="muted small" id="account-note" hidden>The password is set by <code>DM_PASSWORD</code> in the compose file.
           Remove it there and restart the container to change the password here.</div>

@@ -4,15 +4,17 @@ Safe to run while the app is running.
     python -m app.backup              # snapshot the database to <data>/backups/ now
     python -m app.backup --keep 14    # ... keeping the newest 14 (default: the number set in Settings, else 7)
     python -m app.backup check        # integrity check + files missing from / unknown to the database
+    python -m app.backup reimport     # put files the database doesn't know back in the inbox, to be imported again
 
-In Docker: docker exec document-manager python -m app.backup
+In Docker: docker exec -it document-manager python -m app.backup
+An encrypted library asks for the password (or reads DM_PASSWORD / DM_RECOVERY_KEY from the environment).
+Snapshots of an encrypted library are encrypted with the same key.
 """
 import argparse
 import json
 import logging
 import os
 import re
-import sqlite3
 import sys
 import threading
 import time
@@ -20,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import config, db
+from . import config, db, processor, vault
 
 log = logging.getLogger(__name__)
 
@@ -45,8 +47,8 @@ def snapshot(keep: int) -> Path:
     while out.exists():
         out, n = BACKUP_DIR / f"{base}_{n}.db", n + 1
     tmp = out.with_suffix(".db.partial")
-    src = sqlite3.connect(config.DB_PATH, timeout=60)
-    dst = sqlite3.connect(tmp)
+    src = db.connect(timeout=60)
+    dst = db.connect(tmp)
     try:
         src.backup(dst)
         ok = dst.execute("PRAGMA integrity_check").fetchone()[0]
@@ -98,19 +100,42 @@ def run_now(trigger: str = "manual", keep: int | None = None) -> dict:
 # ----------------------------------------------------------------------------- consistency check
 
 def check() -> dict:
-    con = sqlite3.connect(f"file:{config.DB_PATH}?mode=ro", uri=True, timeout=60)
+    con = db.connect(readonly=True, timeout=60)
     try:
         integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
         rows = con.execute("SELECT id, stored_path, status FROM documents").fetchall()
     finally:
         con.close()
-    known = {p for _, p, _ in rows if p}
-    missing = [{"id": i, "path": p} for i, p, s in rows if p and s == "done" and not (config.DATA_DIR / p).exists()]
+    known = {processor.disk_rel(p) for _, p, _ in rows if p}
+    missing = [{"id": i, "path": p} for i, p, s in rows if p and s == "done" and not processor.disk(p).exists()]
     unknown = sorted(str(p.relative_to(config.DATA_DIR)) for p in config.FILES_DIR.rglob("*")
                      if p.is_file() and not p.name.startswith(".")
                      and str(p.relative_to(config.DATA_DIR)) not in known)
     return {"integrity": integrity, "documents": len(rows), "missing": missing, "unknown": unknown,
-            "ok": integrity == "ok" and not missing and not unknown}
+            "encrypted": vault.active(), "ok": integrity == "ok" and not missing and not unknown}
+
+
+def reimport_unknown() -> list[str]:
+    """Move files in files/ that the database doesn't know (e.g. after restoring an older snapshot) into the scanner
+    inbox, decrypted, so the running app imports and files them again. Returns the inbox paths."""
+    from . import extract, watcher
+    folder = watcher.settings()[1]
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for rel in check()["unknown"]:
+        src = config.DATA_DIR / rel
+        data = vault.read_bytes(src) if vault.is_encrypted(src) else src.read_bytes()
+        name = Path(rel).name
+        if vault.is_encrypted(src):  # hidden name: give it a readable one; the app renames it by its contents
+            ext = ".pdf" if extract.is_pdf(data) else (".jpg" if data[:3] == b"\xff\xd8\xff" else ".png")
+            name = f"Recovered {name[:8]}{ext}"
+        dest = folder / name
+        tmp = folder / f".{name}.part"
+        tmp.write_bytes(data)
+        tmp.replace(dest)
+        src.unlink()
+        out.append(str(dest))
+    return out
 
 
 # ----------------------------------------------------------------------------- schedule
@@ -211,9 +236,16 @@ def start():
 
 def main():
     ap = argparse.ArgumentParser(prog="python -m app.backup", description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", nargs="?", default="snapshot", choices=["snapshot", "check"])
+    ap.add_argument("command", nargs="?", default="snapshot", choices=["snapshot", "check", "reimport"])
     ap.add_argument("--keep", type=int, help="snapshots to keep (default: the Settings value, else 7; 0 keeps all)")
     args = ap.parse_args()
+    vault.unlock_for_cli()
+    if args.command == "reimport":
+        moved = reimport_unknown()
+        print(f"Moved {len(moved)} file(s) to the inbox; the app imports them within a few seconds:")
+        for p in moved:
+            print("  " + p)
+        return
     if args.command == "check":
         r = check()
         print(f"Database integrity: {r['integrity']}\nDocuments: {r['documents']}")
@@ -223,7 +255,7 @@ def main():
                 print(f"  #{m['id']}  {m['path']}")
         if r["unknown"]:
             print(f"\n{len(r['unknown'])} file(s) in files/ that the database doesn't know "
-                  "(move them to the inbox's 'Import as-is' folder to add them back):")
+                  "(add them back with: python -m app.backup reimport):")
             for p in r["unknown"]:
                 print(f"  {p}")
         if not r["missing"] and not r["unknown"]:

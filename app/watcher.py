@@ -2,7 +2,9 @@
 
 Polling rather than filesystem events: it is simple, works for network/cloud folders, and lets us wait until
 the scanner has finished writing a multi-page file (size + mtime unchanged for STABLE_SECONDS).
-Imported files are moved out of the inbox; files that fail to import go to <inbox>/Failed/.
+Imported files are removed from the inbox once their contents are stored (encrypted) in the library; files that fail
+to import go to <inbox>/Failed/. If the server stops in between, the file is still in the inbox and is simply
+imported again (recognized as the same document).
 """
 import logging
 import os
@@ -13,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, db, processor
+from . import config, db, processor, vault
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +81,8 @@ def start():
 
 def settings_before_db() -> tuple[bool, Path]:
     """Watch settings before the database is ready (startup checks): env/default folder."""
+    if vault.exists() and not vault.unlocked() or config.AUTH_MODE != "off" and not vault.exists():
+        return True, DEFAULT_DIR  # locked (or about to be encrypted): don't open the database yet
     try:
         return settings()
     except Exception:
@@ -178,44 +182,28 @@ def _prune_empty_dirs(folder: Path):
 
 
 def _import(path: Path, folder: Path):
-    # Take it out of the inbox first (atomic on the same volume). The staging folder keeps the file's path
-    # inside the inbox, so if the server stops before it is recorded, processor.recover() can put it back.
-    staging = config.INCOMING_DIR / f"watch-{uuid.uuid4().hex}"
-    tmp = staging / path.relative_to(folder)
-    try:
-        tmp.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(path, tmp)
-    except OSError as e:
-        _remove_empty_tree(staging)
-        log.info("Watch folder: %s not ready yet (%s)", path.name, e)
-        return
+    """Store the file in the library (processor.ingest reads it, writes it encrypted, then deletes it here).
+    Plaintext copies are never made in the library folder."""
     try:
         mode = "asis" if AS_IS_DIR in path.relative_to(folder).parts else None
-        doc, dup = processor.ingest(tmp, path.name, mode)
+        doc, dup = processor.ingest(path, path.name, mode)
         _status["duplicates" if dup else "imported"] += 1
         _status["last_import"] = {"file": path.name, "id": doc["id"], "duplicate": dup,
                                   "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         _status["last_error"] = None
-        log.info("Watch folder: imported %s -> #%s%s%s", path.name, doc["id"], " (duplicate)" if dup else "",
-                 " as-is" if mode else "")
+        log.info("Watch folder: imported %s -> #%s%s%s", vault.shown(path.name), doc["id"],
+                 " (duplicate)" if dup else "", " as-is" if mode else "")
     except Exception as e:
         failed = folder / FAILED_DIR
-        failed.mkdir(exist_ok=True)
         dest = failed / path.name
-        if dest.exists():
-            dest = failed / f"{path.stem}_{uuid.uuid4().hex[:6]}{path.suffix}"
-        if tmp.exists():
-            shutil.move(tmp, dest)
-        _status["last_error"] = f"{path.name}: {e}"
-        log.exception("Watch folder: failed to import %s (moved to %s)", path.name, dest)
-    finally:
-        _remove_empty_tree(staging)
-
-
-def _remove_empty_tree(root: Path):
-    """Remove a staging folder and its subfolders if they hold no files (never deletes files)."""
-    for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True) + [root]:
         try:
-            d.rmdir()
+            failed.mkdir(exist_ok=True)
+            if dest.exists():
+                dest = failed / f"{path.stem}_{uuid.uuid4().hex[:6]}{path.suffix}"
+            if path.exists():
+                shutil.move(path, dest)
         except OSError:
-            pass
+            log.exception("Watch folder: couldn't move %s to %s", vault.shown(path.name), failed)
+        _status["last_error"] = f"{path.name}: {e}"
+        log.exception("Watch folder: failed to import %s (moved to %s)", vault.shown(path.name), FAILED_DIR)
+

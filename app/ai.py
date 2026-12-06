@@ -11,11 +11,11 @@ import os
 from pathlib import Path
 
 import anthropic
-import pymupdf
 from PIL import Image
 
 from . import config
 from .analyze import DOC_TYPES
+from . import extract, vault
 from .extract import load_image
 
 log = logging.getLogger(__name__)
@@ -135,13 +135,13 @@ def _img_block(img: Image.Image) -> dict:
 
 
 def _content_blocks(path: Path) -> list[dict]:
-    ext = path.suffix.lower()
-    if ext in config.PDF_EXTS:
-        size = path.stat().st_size
-        with pymupdf.open(path) as doc:
+    raw = vault.read_bytes(path)
+    if extract.is_pdf(raw):
+        size = len(raw)
+        with extract.open_pdf(raw) as doc:
             pages = doc.page_count
             if size <= MAX_PDF_BYTES and pages <= MAX_PDF_PAGES:
-                data = base64.standard_b64encode(path.read_bytes()).decode()
+                data = base64.standard_b64encode(raw).decode()
                 return [{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": data}}]
             # Too big for a document block: send the first pages as images
             blocks = []
@@ -149,7 +149,7 @@ def _content_blocks(path: Path) -> list[dict]:
                 pix = page.get_pixmap(dpi=150)
                 blocks.append(_img_block(Image.open(io.BytesIO(pix.tobytes("png")))))
             return blocks
-    return [_img_block(load_image(path))]
+    return [_img_block(load_image(raw))]
 
 
 def analyze_document(path: Path, local_text: str, want_transcription: bool, model: str) -> tuple[dict, dict]:

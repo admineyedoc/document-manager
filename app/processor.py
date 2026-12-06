@@ -5,7 +5,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import ai, analyze, asis, config, db, extract
+from . import ai, analyze, asis, config, db, extract, vault
 
 log = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=config.WORKERS, thread_name_prefix="dm-worker")
@@ -20,15 +20,21 @@ def ai_model() -> str:
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    """SHA-256 of a library file's contents (decrypted)."""
+    return hashlib.sha256(vault.read_bytes(path)).hexdigest()
+
+
+def disk(rel: str | Path) -> Path:
+    """The on-disk location of a library path such as 'files/2024/Invoice.pdf' (hidden name when encrypted)."""
+    return vault.disk_path(rel)
+
+
+def disk_rel(rel: str | Path) -> str:
+    return str(disk(rel).relative_to(config.DATA_DIR))
 
 
 def abs_path(doc: dict) -> Path:
-    return config.DATA_DIR / doc["stored_path"]
+    return disk(doc["stored_path"])
 
 
 def thumb_path(doc_id: int) -> Path:
@@ -37,40 +43,51 @@ def thumb_path(doc_id: int) -> Path:
 
 # ----------------------------------------------------------------------------- ingest
 
-def ingest(tmp_path: Path, original_name: str, mode: str | None = None) -> tuple[dict, bool]:
-    """Register an uploaded file. mode='asis' keeps it unchanged (no analysis/AI/renaming).
-    Returns (document, is_duplicate)."""
-    sha = sha256_file(tmp_path)
+def ingest(source: Path | bytes, original_name: str, mode: str | None = None) -> tuple[dict, bool]:
+    """Add a document: an uploaded file's bytes, or a file (e.g. in the scanner inbox), which is removed once its
+    contents are safely (and, if the library is encrypted, encryptedly) stored in the library.
+    mode='asis' keeps it unchanged (no analysis/AI/renaming). Returns (document, is_duplicate)."""
+    data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    ext = Path(original_name).suffix.lower()
+    if ext in (".heic", ".heif"):
+        data, ext = _convert_heic(data), ".jpg"
     existing = db.get_by_hash(sha)
-    if existing:
-        tmp_path.unlink(missing_ok=True)
+    if existing and existing["stored_path"] and abs_path(existing).exists():
+        _consume(source)
         if existing.get("deleted_at"):  # adding a document that's in the trash brings it back
             from . import trash
             existing = trash.restore(existing["id"])
         return existing, True
-    ext = Path(original_name).suffix.lower()
-    if ext in (".heic", ".heif"):
-        tmp_path, ext = _convert_heic(tmp_path), ".jpg"
-    doc_id = db.insert_document(sha256=sha, original_name=original_name, ext=ext,
-                                size=tmp_path.stat().st_size, status="queued",
-                                import_mode="asis" if mode == "asis" else None)
+    if existing:  # known, but its file was lost (e.g. the server stopped mid-import): take this copy
+        doc_id = existing["id"]
+        db.update_document(doc_id, status="queued", error=None, deleted_at=None, trashed_from=None)
+    else:
+        doc_id = db.insert_document(sha256=sha, original_name=original_name, ext=ext, size=len(data),
+                                    status="queued", import_mode="asis" if mode == "asis" else None)
     rel = Path("incoming") / f"{doc_id}{ext}"
-    shutil.move(tmp_path, config.DATA_DIR / rel)
+    vault.write_bytes(disk(rel), data)
     db.update_document(doc_id, stored_path=str(rel), stored_name=original_name)
+    _consume(source)
     submit(doc_id, "asis" if mode == "asis" else None)
     return db.get_document(doc_id, with_content=False), False
 
 
-def _convert_heic(path: Path) -> Path:
-    """HEIC/HEIF (iPhone photos) -> JPEG via pillow-heif."""
+def _consume(source: Path | bytes):
+    if not isinstance(source, bytes):
+        Path(source).unlink(missing_ok=True)
+
+
+def _convert_heic(data: bytes) -> bytes:
+    """HEIC/HEIF (iPhone photos) -> JPEG via pillow-heif, in memory."""
+    import io
     from PIL import Image, ImageOps
     import pillow_heif
     pillow_heif.register_heif_opener()
-    out = path.with_suffix(".jpg")
-    with Image.open(path) as im:
-        ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=92)
-    path.unlink(missing_ok=True)
-    return out
+    buf = io.BytesIO()
+    with Image.open(io.BytesIO(data)) as im:
+        ImageOps.exif_transpose(im).convert("RGB").save(buf, "JPEG", quality=92)
+    return buf.getvalue()
 
 
 def submit(doc_id: int, mode_override: str | None = None):
@@ -95,31 +112,47 @@ def recover(inbox: Path | None = None):
     - Scanner-inbox files taken out of the inbox but never recorded go back to the inbox, under their
       original name and subfolder, to be imported again.
     - Partial uploads and half-written temporary files are deleted."""
-    referenced = db.stored_paths()
+    for p in config.DATA_DIR.rglob(".*.part"):  # half-written file (vault.write_bytes): the original is intact
+        p.unlink(missing_ok=True)
+    finish_moves()
+    referenced = {disk_rel(p) for p in db.stored_paths()}
     orphans = [p for p in config.INCOMING_DIR.rglob("*")
                if p.is_file() and str(p.relative_to(config.DATA_DIR)) not in referenced]
-    hashes: dict[Path, str] = {}
+    hashes: dict[Path, str | None] = {}
 
-    def sha(p: Path) -> str:
+    def sha(p: Path) -> str | None:
         if p not in hashes:
-            hashes[p] = sha256_file(p)
+            try:
+                hashes[p] = sha256_file(p)
+            except (ValueError, OSError):
+                hashes[p] = None
         return hashes[p]
+
+    def size(p: Path) -> int:
+        try:
+            return vault.plain_size(p) if vault.is_encrypted(p) else p.stat().st_size
+        except OSError:
+            return -1
 
     for doc in db.pending_documents():
         if doc["stored_path"] and abs_path(doc).exists():
             continue
-        home = config.INCOMING_DIR / f"{doc['id']}{doc['ext']}"
+        home_rel = Path("incoming") / f"{doc['id']}{doc['ext']}"
+        home = disk(home_rel)
         found = home if home.exists() else next(
-            (p for p in orphans if p.exists() and p.stat().st_size == doc["size"] and sha(p) == doc["sha256"]), None)
+            (p for p in orphans if p.exists() and size(p) == doc["size"] and sha(p) == doc["sha256"]), None)
         if found is None:
             log.warning("Recovery: file for document #%s is missing; marking it as an error", doc["id"])
             db.update_document(doc["id"], status="error", needs_review=1,
                                error="The file was lost when the server stopped during import. Please add it again.")
             continue
         if found != home:
-            shutil.move(found, home)
-        db.update_document(doc["id"], stored_path=str(home.relative_to(config.DATA_DIR)),
-                           stored_name=doc["original_name"])
+            if vault.active() and not vault.is_encrypted(found):
+                vault.write_bytes(home, found.read_bytes())
+                found.unlink()
+            else:
+                shutil.move(found, home)
+        db.update_document(doc["id"], stored_path=str(home_rel), stored_name=doc["original_name"])
         log.info("Recovery: reconnected document #%s to its file", doc["id"])
 
     for p in orphans:
@@ -147,9 +180,37 @@ def recover(inbox: Path | None = None):
             d.rmdir()  # only empty folders
         except OSError:
             pass
-    for p in config.FILES_DIR.rglob("*.tmp.*"):  # half-written straightening of an already-filed document
+    for p in config.FILES_DIR.rglob("*.tmp.*"):  # half-written straightening (versions before 1.5)
         if p.is_file() and str(p.relative_to(config.DATA_DIR)) not in referenced:
             p.unlink()
+
+
+def move_file(doc_id: int, src_rel: str, dest_rel: str | Path, **fields):
+    """Move a document's file within the library. The new location (and `fields`) is recorded first, together
+    with where it came from, so finish_moves() can complete a move the server was stopped in the middle of."""
+    src, dest = disk(src_rel), disk(dest_rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    old = db.get_document(doc_id, with_content=False)
+    db.update_document(doc_id, stored_path=str(dest_rel), moving_from=src_rel, **fields)
+    try:
+        if src.exists() and src != dest:
+            shutil.move(src, dest)
+    except Exception:
+        db.update_document(doc_id, stored_path=old["stored_path"], moving_from=None,
+                           **{k: old.get(k) for k in fields})
+        raise
+    db.update_document(doc_id, moving_from=None)
+
+
+def finish_moves():
+    """Startup: complete file moves that were interrupted."""
+    for d in db.moving_documents():
+        src, dest = disk(d["moving_from"]), disk(d["stored_path"])
+        if not dest.exists() and src.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(src, dest)
+            log.info("Recovery: finished moving the file of document #%s", d["id"])
+        db.update_document(d["id"], moving_from=None)
 
 
 def _free_name(path: Path) -> Path:
@@ -276,11 +337,11 @@ def process(doc_id: int, mode_override: str | None = None):
     )
     fields.update(file_document(doc_id, path, a.doc_type, a.correspondent, a.doc_date, a.amount, doc["ext"]))
     try:
-        extract.make_thumbnail(config.DATA_DIR / fields["stored_path"], thumb_path(doc_id))
+        extract.make_thumbnail(disk(fields["stored_path"]), thumb_path(doc_id))
     except Exception:
         log.exception("Thumbnail failed for %s", doc_id)
     db.update_document(doc_id, status="done", **fields)
-    log.info("Processed #%s -> %s (%s, conf %.2f%s)", doc_id, fields["stored_name"], method, confidence,
+    log.info("Processed #%s -> %s (%s, conf %.2f%s)", doc_id, vault.shown(fields["stored_name"]), method, confidence,
              ", AI" if ai_used else "")
 
 
@@ -291,23 +352,16 @@ def file_document(doc_id: int, current: Path, doc_type, correspondent, doc_date,
     if not name.lower().endswith(ext):
         name += ext
     folder = Path("files") / (doc_date[:4] if doc_date else "undated")
-    (config.DATA_DIR / folder).mkdir(parents=True, exist_ok=True)
     stem, suffix = Path(name).stem, Path(name).suffix
     rel, n = folder / name, 2
+    current_rel = db.get_document(doc_id, with_content=False)["stored_path"]
     while True:
-        target = config.DATA_DIR / rel
+        target = disk(rel)
         if target.resolve() == current.resolve():
             break
         if not target.exists() and not db.name_taken(str(rel), doc_id):
-            # Record the new location before moving, so after an interrupted stop recover() finds the
-            # file either at the recorded path or still at incoming/<id><ext>.
-            db.update_document(doc_id, stored_path=str(rel), stored_name=rel.name)
-            try:
-                shutil.move(current, target)
-            except Exception:
-                db.update_document(doc_id, stored_path=str(current.relative_to(config.DATA_DIR)),
-                                   stored_name=current.name)
-                raise
+            # Recorded before moving, so after an interrupted stop recover() finishes the move.
+            move_file(doc_id, current_rel, rel, stored_name=rel.name)
             break
         rel = folder / f"{stem}_{n}{suffix}"
         n += 1
@@ -332,8 +386,8 @@ def process_asis(doc_id: int, doc: dict, path: Path):
     fields.update(file_document(doc_id, path, fields["doc_type"], fields["correspondent"], fields["doc_date"],
                                 fields["amount"], doc["ext"], filename=doc["original_name"]))
     try:
-        extract.make_thumbnail(config.DATA_DIR / fields["stored_path"], thumb_path(doc_id))
+        extract.make_thumbnail(disk(fields["stored_path"]), thumb_path(doc_id))
     except Exception:
         log.exception("Thumbnail failed for %s", doc_id)
     db.update_document(doc_id, status="done", **fields)
-    log.info("Imported as-is #%s -> %s", doc_id, fields["stored_path"])
+    log.info("Imported as-is #%s -> %s", doc_id, vault.shown(fields["stored_path"]))
