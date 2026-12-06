@@ -665,6 +665,19 @@ class Settings(BaseModel):
     backup_time: Optional[str] = None
     backup_keep: Optional[int] = None
     backup_timezone: Optional[str] = None
+    list_fields: Optional[dict[str, bool]] = None
+
+
+def list_fields() -> dict[str, bool]:
+    """Which parts of each document-list row are shown (saved choices over the defaults)."""
+    import json
+    fields = {k: k not in config.LIST_FIELDS_OFF_BY_DEFAULT for k in config.LIST_FIELDS}
+    try:
+        saved = json.loads(db.get_setting("list_fields") or "{}")
+    except ValueError:
+        saved = {}
+    fields.update({k: bool(v) for k, v in saved.items() if k in fields})
+    return fields
 
 
 @app.get("/api/settings")
@@ -687,6 +700,8 @@ def get_settings():
         "auth": {"enabled": auth.enabled(), "env_managed": auth.env_managed(),
                  "username": (auth.current() or {}).get("username")},
         "encryption": vault.status(),
+        "list_fields": list_fields(),
+        "list_field_labels": config.LIST_FIELDS,
     }
 
 
@@ -710,6 +725,12 @@ def put_settings(body: Settings):
         db.set_setting("watch_dir", str(folder))
     if body.watch_enabled is not None:
         db.set_setting("watch_enabled", "1" if body.watch_enabled else "0")
+    if body.list_fields is not None:
+        import json
+        unknown = set(body.list_fields) - set(config.LIST_FIELDS)
+        if unknown:
+            raise HTTPException(400, f"Unknown list fields: {', '.join(sorted(unknown))}")
+        db.set_setting("list_fields", json.dumps(list_fields() | body.list_fields))
     watcher.wake()
     if backup_values:
         backup.save(backup_values)

@@ -122,6 +122,24 @@ LONG_PROMPT_PRICING = {
     "claude-haiku-5-5": (100_000, (0.50, 2.50)),
 }
 
+# Parts of each row in the document list that can be shown or hidden (⚙ Settings → Document list). All shown by default.
+LIST_FIELDS = {
+    "thumb": "Thumbnail",
+    "type": "Type",
+    "sender": "Sender",
+    "date": "Document date",
+    "added": "Date added",
+    "pages": "Pages",
+    "snippet": "Summary / search excerpt",
+    "tags": "Tags",
+    "amount": "Amount",
+    "ai": "AI badge (read with AI)",
+    "ocr": "OCR badge (scanned)",
+    "asis": "As-is badge",
+    "review": "Review badge",
+}
+LIST_FIELDS_OFF_BY_DEFAULT = {"added"}
+
 # Offered in the Settings model picker
 AI_MODEL_CHOICES = [
     ("claude-opus-5-5", "Claude Opus 5.5 — best on difficult scans and handwriting"),

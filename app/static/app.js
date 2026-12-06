@@ -30,7 +30,14 @@ const state = {
   q: "", type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "",
   min_amount: "", max_amount: "", review: false, trash: false, trashDays: 30, sort: "date_desc", offset: 0,
   items: [], total: 0, types: {}, current: null,
+  fields: {},  // which parts of each list row are shown (⚙ Settings → Document list); missing = shown
 };
+const show = (f) => state.fields[f] !== false;
+
+function applyListFields(fields) {
+  state.fields = fields || {};
+  $("#list").classList.toggle("no-thumb", !show("thumb"));
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
@@ -154,10 +161,10 @@ function docCard(d) {
   const badges = [];
   if (busy) badges.push(`<span class="badge busy">${d.status === "queued" ? "Queued" : "Reading…"}</span>`);
   if (d.status === "error") badges.push(`<span class="badge err">Error</span>`);
-  if (d.import_mode === "asis" && !busy) badges.push(`<span class="badge asis" title="Imported as-is: original file and name kept, not analyzed">As-is</span>`);
-  if (d.ai_used) badges.push(`<span class="badge ai" title="${esc(d.ai_reason || "")}">AI</span>`);
-  if (d.method && d.method.startsWith("ocr")) badges.push(`<span class="badge ocr">OCR</span>`);
-  if (d.needs_review && !busy && !d.deleted_at) badges.push(`<span class="badge review">Review</span>`);
+  if (d.import_mode === "asis" && !busy && show("asis")) badges.push(`<span class="badge asis" title="Imported as-is: original file and name kept, not analyzed">As-is</span>`);
+  if (d.ai_used && show("ai")) badges.push(`<span class="badge ai" title="${esc(d.ai_reason || "")}">AI</span>`);
+  if (d.method && d.method.startsWith("ocr") && show("ocr")) badges.push(`<span class="badge ocr">OCR</span>`);
+  if (d.needs_review && !busy && !d.deleted_at && show("review")) badges.push(`<span class="badge review">Review</span>`);
   if (d.deleted_at) {
     const days = daysLeft(d);
     badges.length = 0;
@@ -166,22 +173,29 @@ function docCard(d) {
   const thumb = busy
     ? `<div class="thumb loading"><span class="spinner"></span></div>`
     : `<div class="thumb" style="background-image:url('/api/documents/${d.id}/thumb?v=${encodeURIComponent(d.updated_at)}')"></div>`;
-  const tags = (d.tags || "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 6)
+  const tags = !show("tags") ? "" : (d.tags || "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 6)
     .map((t) => `<span class="tag">${esc(t)}</span>`).join("");
   const title = busy ? esc(d.original_name) : esc(d.title || d.original_name);
-  const snippet = d.snippet ? d.snippet.replace(/<(?!\/?mark>)/g, "&lt;") : esc(d.summary || "");
+  const snippet = !show("snippet") ? "" : d.snippet ? d.snippet.replace(/<(?!\/?mark>)/g, "&lt;") : esc(d.summary || "");
+  const sub = [
+    show("type") ? `<span>${esc(typeLabel)}</span>` : "",
+    show("sender") && d.correspondent ? `<span>${esc(d.correspondent)}</span>` : "",
+    show("date") ? `<span>${fmtDate(d.doc_date)}</span>` : "",
+    show("added") ? `<span title="Date added">Added ${fmtDate(d.created_at.slice(0, 10))}</span>` : "",
+    show("pages") && d.pages ? `<span>${d.pages} page${d.pages > 1 ? "s" : ""}</span>` : "",
+  ].join("");
   return `<article class="doc" data-id="${d.id}">
     ${thumb}
     <div class="doc-main">
       <div class="doc-title">${title}</div>
       <div class="doc-sub">
-        ${busy ? "<span>Analyzing…</span>" : `<span>${esc(typeLabel)}</span>${d.correspondent ? `<span>${esc(d.correspondent)}</span>` : ""}<span>${fmtDate(d.doc_date)}</span>${d.pages ? `<span>${d.pages} page${d.pages > 1 ? "s" : ""}</span>` : ""}`}
+        ${busy ? "<span>Analyzing…</span>" : sub}
       </div>
       ${snippet ? `<div class="doc-snippet">${snippet}</div>` : ""}
       ${tags ? `<div class="doc-tags">${tags}</div>` : ""}
     </div>
     <div class="doc-right">
-      <div class="amount">${money(d.amount)}</div>
+      ${show("amount") ? `<div class="amount">${money(d.amount)}</div>` : ""}
       <div class="badges">${badges.join("")}</div>
       <div class="doc-actions">
         <a class="act" href="/api/documents/${d.id}/file" target="_blank" rel="noopener" title="Open file" aria-label="Open file: ${title}">${ICON_OPEN}</a>
@@ -959,6 +973,8 @@ async function openSettings() {
     ? "🔒 Library encrypted (AES-256). Your password unlocks it after a restart."
     : "Library not encrypted.";
   $("#show-recovery").hidden = !enc.enabled;
+  $("#list-fields").innerHTML = Object.entries(s.list_field_labels).map(([k, label]) =>
+    `<label class="check-row"><input type="checkbox" data-field="${k}"${s.list_fields[k] ? " checked" : ""}> <span>${esc(label)}</span></label>`).join("");
   $("#app-version").textContent = `Document Manager ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}
   $("#settings").showModal();
@@ -967,13 +983,17 @@ async function openSettings() {
 async function saveSettings(e) {
   if (e.submitter?.value !== "save") return;
   const form = $("#settings-form");
+  const list_fields = Object.fromEntries([...$("#list-fields").querySelectorAll("input[data-field]")]
+    .map((c) => [c.dataset.field, c.checked]));
+  applyListFields(list_fields);
+  renderList();
   api("/api/settings", {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       ai_mode: form.querySelector("input[name=ai_mode]:checked").value, ai_model: form.ai_model.value,
       watch_enabled: form.watch_enabled.checked, watch_dir: form.watch_dir.value,
       backup_enabled: form.backup_enabled.checked, backup_time: form.backup_time.value,
-      backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ,
+      backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ, list_fields,
     }),
   }).then(() => toast("Settings saved"), (err) => { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 8000 }); });
 }
@@ -1188,6 +1208,7 @@ function clearFilters() {
   init();
   const s = await api("/api/settings");
   state.types = s.doc_types;
+  applyListFields(s.list_fields);
   $("#d-type").innerHTML = Object.entries(s.doc_types).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   await refresh();
   const m = location.hash.match(/^#doc=(\d+)$/);

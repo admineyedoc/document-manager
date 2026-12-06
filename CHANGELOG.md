@@ -9,6 +9,13 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-06
+
+### Added
+- **⚙ Settings → Document list:** choose what each document in the list shows: thumbnail, type, sender, document
+  date, date added (new, off by default), pages, summary/search excerpt, tags, amount, and the AI, OCR, As-is and
+  Review badges. Saved on the server, so it applies on every device. Status badges (queued, error, trash) always show.
+
 ## [2.0.0] - 2026-12-06
 
 Major version: once the library is encrypted, you can't roll back to 1.x (it can't read the encrypted library)
