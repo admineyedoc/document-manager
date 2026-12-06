@@ -78,7 +78,14 @@ jobs:
           # After a restart the library is locked until the password is given again
           docker restart dm
           for i in $(seq 1 30); do curl -sf $B/healthz && break; sleep 1; done
-          curl -s $B/healthz | grep -q '"phase":"locked"'
+          docker exec dm python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8765/healthz').read().decode())" \
+            | grep -q '"phase":"locked"'
+          # From outside it says only "ok": no version, no state
+          test "$(curl -s $B/healthz)" = '{"ok":true}'
+          curl -s -D /tmp/login-headers -o /dev/null $B/login
+          ! grep -qi '^server:' /tmp/login-headers
+          grep -qi "^content-security-policy: default-src 'self'" /tmp/login-headers
+          grep -qi '^x-content-type-options: nosniff' /tmp/login-headers
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d '{"username":"admin","password":"wrong-pass-123"}' $B/api/login)" = 401
           test "$(curl -s -c /tmp/jar0 -o /dev/null -w '%{http_code}' -H "$H" \
             -d '{"username":"admin","password":"ci-setup-pass"}' $B/api/login)" = 200

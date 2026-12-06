@@ -1,7 +1,10 @@
 """FastAPI app: REST API + static single-page front end."""
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
+import re
 import mimetypes
 import time
 from contextlib import asynccontextmanager
@@ -11,6 +14,7 @@ from typing import Optional
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import UploadFile as StarletteUpload
 from pydantic import BaseModel
 
 from . import ai, analyze, auth, backup, config, db, extract, lifecycle, mfa, ocr, processor, scan, trash, vault, watcher
@@ -43,6 +47,16 @@ async def no_stale_ui(request, call_next):
     if not request.url.path.startswith("/api/") or "cache-control" not in response.headers:
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# Content-Security-Policy for every page: only the app's own scripts run (plus, on the sign-in, setup and
+# recovery-key pages, their own inline script, allowed by its hash). If text from a document ever slipped into a
+# page as HTML, the browser would refuse to run it. Inline style attributes are allowed (the UI sets a few).
+CSP_BASE = ("default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; "
+            "worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+            "frame-ancestors 'self'")
+CSP_DEFAULT = CSP_BASE.format(hashes="")
 
 
 PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/webauthn.js", "/logo-mark.svg", "/apple-touch-icon.png",
@@ -158,6 +172,48 @@ async def require_login(request, call_next):
     return RedirectResponse(auth.login_url(request), status_code=303)
 
 
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")         # files are only ever what their type says
+    h.setdefault("X-Frame-Options", "SAMEORIGIN")              # no framing by other sites (clickjacking)
+    h.setdefault("Referrer-Policy", "same-origin")             # addresses/searches don't leak to other sites
+    h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    h.setdefault("Permissions-Policy", "geolocation=(), microphone=(), payment=(), usb=()")
+    if h.get("content-type", "").startswith("text/html"):
+        h.setdefault("Content-Security-Policy", CSP_DEFAULT)
+    return response
+
+
+class PublicBodyLimit:
+    """Requests that anyone can send before signing in (sign-in, setup) are tiny; refuse big ones before they're
+    read, so nobody can tie up memory without a password. /share checks the session before it reads anything."""
+    LIMIT = 64 * 1024
+    PATHS = {"/api/login", "/api/setup", "/api/logout"}
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] not in self.PATHS:
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > self.LIMIT:
+            return await JSONResponse({"detail": "Request too large."}, status_code=413)(scope, receive, send)
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            return {"type": "http.disconnect"} if seen > self.LIMIT else message
+        return await self.app(scope, limited, send)
+
+
+app.add_middleware(PublicBodyLimit)  # added last, so it runs first
+
+
 # ----------------------------------------------------------------------------- sign in / out, setup
 
 class Login(BaseModel):
@@ -195,15 +251,23 @@ def _rate_limit(request: Request) -> str:
 
 # Pages link their CSS/JS as e.g. /app.js?v=<version>, so after an update every browser and any cache in between
 # (Cloudflare caches .js and .css by default) fetches the new files instead of serving old ones.
-ASSET_TAG = (f"{config.VERSION}-{config.COMMIT}" if config.COMMIT else config.VERSION) \
+# The tag changes with every release but doesn't reveal which release it is (the sign-in page is public).
+ASSET_TAG = hmac.new(auth._secret(), f"{config.VERSION}-{config.COMMIT}".encode(), hashlib.sha256).hexdigest()[:12] \
     if config.VERSION != "dev" else str(int(time.time()))
-_pages: dict[str, str] = {}
+_pages: dict[str, tuple[str, str]] = {}
+_INLINE_SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 
 
 def _page(name: str) -> HTMLResponse:
+    """A page with its asset tag filled in, and a CSP that allows exactly its own inline script (by hash)."""
     if name not in _pages or config.VERSION == "dev":
-        _pages[name] = (STATIC / name).read_text().replace("__V__", ASSET_TAG)
-    return HTMLResponse(_pages[name])
+        html = (STATIC / name).read_text().replace("__V__", ASSET_TAG)
+        import base64
+        hashes = "".join(f" 'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'"
+                         for s in _INLINE_SCRIPT.findall(html))
+        _pages[name] = (html, CSP_BASE.format(hashes=hashes))
+    html, csp = _pages[name]
+    return HTMLResponse(html, headers={"Content-Security-Policy": csp})
 
 
 @app.get("/")
@@ -218,15 +282,18 @@ def web_manifest():
 
 
 @app.post("/share")
-async def share_target(request: Request, files: list[UploadFile] = File(default=[])):
+async def share_target(request: Request):
     """Files shared to the installed app from another Android app. Normally the service worker (sw.js) catches this
     request and keeps the files until the page uploads them; this only runs when it couldn't (e.g. just after the app
-    was installed). Public in the middleware, so it checks the session itself and never answers with JSON."""
+    was installed). Public in the middleware, so it checks the session itself, before reading the upload, and never
+    answers with JSON."""
     signed_in = not auth.enabled() or bool(auth.read_token(request.cookies.get(auth.COOKIE)))
-    if not files:
-        return RedirectResponse("/?shared=none", status_code=303)
     if not signed_in or not vault.unlocked() or not lifecycle.ready():
         return RedirectResponse("/?shared=lost", status_code=303)
+    form = await request.form(max_files=50)
+    files = [f for f in form.getlist("files") if isinstance(f, StarletteUpload)]  # what request.form() returns
+    if not files:
+        return RedirectResponse("/?shared=none", status_code=303)
     results = (await upload(files, mode="analyze", combine=False))["results"]
     added = sum(1 for r in results if r.get("id") and not r.get("duplicate"))
     return RedirectResponse(f"/?shared=server{added}", status_code=303)
@@ -519,7 +586,14 @@ async def change_password(body: PasswordChange, request: Request):
 
 
 @app.get("/healthz")
-def healthz():
+def healthz(request: Request):
+    """Open to anyone for container health checks, so it says only "ok". The version and state are shown to the
+    container itself (docker exec, the image's HEALTHCHECK) and to a signed-in browser; Settings also shows them."""
+    peer = request.client.host if request.client else ""
+    local = peer in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for") \
+        and not request.headers.get("cf-connecting-ip")
+    if not local and not (auth.enabled() and auth.read_token(request.cookies.get(auth.COOKIE))):
+        return {"ok": True}
     return {"ok": True, "version": config.VERSION, "commit": config.COMMIT, "phase": lifecycle.phase()}
 
 
@@ -1005,7 +1079,8 @@ app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
 def run():
     import uvicorn
     config.ensure_dirs()  # fail fast with a readable message before the server starts
-    uvicorn.run("app.main:app", host=config.HOST, port=config.PORT, log_level="info")
+    uvicorn.run("app.main:app", host=config.HOST, port=config.PORT, log_level="info",
+                server_header=False)  # don't announce the server software
 
 
 if __name__ == "__main__":

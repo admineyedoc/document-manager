@@ -63,6 +63,19 @@ In ⚙ Settings → Sign-in → **Two-factor & API tokens…** (your password is
 > **Security:** use HTTPS (a reverse proxy, Cloudflare Tunnel, or Tailscale) whenever other devices reach the app.
 > Five wrong passwords or setup codes from one address lock it out for 15 minutes.
 
+#### What's reachable before sign-in
+
+Only the sign-in and setup pages, the app icons and install files, and `/healthz` (which tells outsiders just
+`{"ok":true}`; the version and state are shown only inside the container and to a signed-in browser). The
+version isn't shown anywhere before sign-in. Every page sends a strict Content-Security-Policy, so text from a
+document can never run as code in the page, plus `nosniff`, framing and referrer protection.
+
+The failed-sign-in limit (5 per 15 minutes) counts by visitor address. Behind Cloudflare, the address Cloudflare
+reports is used. A forwarding header (`X-Forwarded-For`) is believed only from a proxy on a private network, such
+as cloudflared or DSM's reverse proxy, so someone reaching the app directly can't dodge the limit by faking
+addresses. Keeping the app behind Cloudflare (with Access and a country block if you like) is still the best outer
+layer, and two-factor sign-in is the best defence if that layer is ever bypassed.
+
 ### Encryption at rest
 
 Everything in the library folder is encrypted: the database (document details, full-text index, settings), every

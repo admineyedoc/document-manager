@@ -18,6 +18,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -369,12 +370,28 @@ def basic_auth_ok(header: str) -> bool:
 
 # ----------------------------------------------------------------------------- request helpers
 
+def _from_proxy(host: str) -> bool:
+    """A reverse proxy or tunnel (cloudflared, DSM's reverse proxy) reaches the container from a private address."""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
 def client_ip(request) -> str:
-    """The visitor's address. Behind Cloudflare every request arrives from cloudflared, so use the address
-    Cloudflare reports. (It only feeds the rate limit, so a forged header gains little.)"""
-    return (request.headers.get("cf-connecting-ip")
-            or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-            or (request.client.host if request.client else "unknown"))
+    """The visitor's address, for the sign-in rate limit. Behind Cloudflare every request arrives from cloudflared,
+    so the address Cloudflare reports is used (Cloudflare overwrites CF-Connecting-IP, so visitors can't fake it).
+    Forwarding headers are believed only from a proxy on a private network: a client that reaches the app directly
+    can't dodge the limit by inventing a new address for each guess. Of X-Forwarded-For, the entry the proxy itself
+    added (the last one) is used, not the first one, which the client can write."""
+    peer = request.client.host if request.client else "unknown"
+    if not _from_proxy(peer):
+        return peer
+    if cf := request.headers.get("cf-connecting-ip", "").strip():
+        return cf
+    forwarded = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return forwarded[-1] if forwarded else peer
 
 
 def is_https(request) -> bool:

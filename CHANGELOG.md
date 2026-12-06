@@ -9,6 +9,23 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-06
+
+### Security
+- **The version is no longer shown before sign-in.** `/healthz` now tells outsiders only `{"ok":true}` (the version
+  and state are still shown inside the container and to a signed-in browser). Page asset links no longer contain
+  the version, and the server no longer names its software in a `server:` header.
+- **Sign-in rate limit can't be dodged by faking addresses.** Forwarding headers are believed only from a proxy on
+  a private network (cloudflared, DSM's reverse proxy), and the proxy's own `X-Forwarded-For` entry is used.
+- **Security headers on every response:** a strict Content-Security-Policy (only the app's own scripts can run),
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin`.
+- **Big requests before sign-in are refused** (sign-in and setup take at most 64 KB), and `/share` checks the
+  sign-in before reading any upload.
+
+### Fixed
+- Sharing to the installed app ignored the files in the rare case the browser sent them straight to the server
+  instead of through the app's service worker.
+
 ## [2.4.0] - 2026-12-06
 
 ### Added
