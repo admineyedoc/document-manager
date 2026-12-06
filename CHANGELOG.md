@@ -9,6 +9,17 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-06
+
+### Added
+- **Install it as an app.** On Android, **⋮ → Install app** in Chrome gives Document Manager its own icon, a full-screen
+  window and a **Scan** shortcut (long-press the icon). It also installs on desktop Chrome/Edge, and the iPhone
+  home-screen icon is unchanged. Needs the HTTPS address.
+- **Share to Document Manager (Android).** The installed app appears in the share sheet: share PDFs or pictures from
+  any app and they're added like **Add documents**. If you have to sign in or unlock first, the files wait on the
+  phone and upload afterwards.
+- A "Can't reach Document Manager" page in the installed app when the server is offline.
+
 ## [2.3.0] - 2026-12-06
 
 ### Added

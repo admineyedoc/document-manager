@@ -46,7 +46,8 @@ async def no_stale_ui(request, call_next):
 
 
 PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/webauthn.js", "/logo-mark.svg", "/apple-touch-icon.png",
-                "/api/login", "/api/logout", "/api/setup", "/api/auth/state"}
+                "/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
+                "/share", "/api/login", "/api/logout", "/api/setup", "/api/auth/state"}
 
 OPENING_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
@@ -209,6 +210,26 @@ def _page(name: str) -> HTMLResponse:
 @app.get("/index.html")
 def index_page():
     return _page("index.html")
+
+
+@app.get("/manifest.webmanifest")
+def web_manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.post("/share")
+async def share_target(request: Request, files: list[UploadFile] = File(default=[])):
+    """Files shared to the installed app from another Android app. Normally the service worker (sw.js) catches this
+    request and keeps the files until the page uploads them; this only runs when it couldn't (e.g. just after the app
+    was installed). Public in the middleware, so it checks the session itself and never answers with JSON."""
+    signed_in = not auth.enabled() or bool(auth.read_token(request.cookies.get(auth.COOKIE)))
+    if not files:
+        return RedirectResponse("/?shared=none", status_code=303)
+    if not signed_in or not vault.unlocked() or not lifecycle.ready():
+        return RedirectResponse("/?shared=lost", status_code=303)
+    results = (await upload(files, mode="analyze", combine=False))["results"]
+    added = sum(1 for r in results if r.get("id") and not r.get("duplicate"))
+    return RedirectResponse(f"/?shared=server{added}", status_code=303)
 
 
 @app.get("/login")

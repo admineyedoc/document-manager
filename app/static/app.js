@@ -1361,7 +1361,50 @@ function clearFilters() {
   refresh();
 }
 
+// ------------------------------------------------------------------ installed app & share target
+// The service worker (sw.js) makes the app installable and receives files shared to it from other Android apps.
+// It keeps them in this browser's storage and opens /?shared=N; here they're uploaded, then deleted from the phone.
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("/sw.js").catch(() => { /* the app works without it */ });
+  }
+}
+
+function takeSharedFiles() {
+  return new Promise((resolve) => {
+    if (!window.indexedDB) return resolve([]);
+    const req = indexedDB.open("dm-share", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("files", { autoIncrement: true });
+    req.onerror = () => resolve([]);
+    req.onsuccess = () => {
+      const db = req.result, tx = db.transaction("files", "readwrite"), store = tx.objectStore("files"), out = [];
+      store.getAll().onsuccess = (e) => {
+        for (const x of e.target.result) out.push(new File([x.blob], x.name, { type: x.type || x.blob.type }));
+        store.clear();
+      };
+      tx.oncomplete = () => { db.close(); resolve(out); };
+      tx.onerror = () => { db.close(); resolve(out); };
+    };
+  });
+}
+
+async function receiveShared() {
+  const shared = new URLSearchParams(location.search).get("shared");
+  if (shared === null) return;
+  history.replaceState(null, "", "/" + location.hash);
+  if (shared === "lost") { toast("The shared files didn't arrive. Please share them again.", { error: true, ttl: 8000 }); return; }
+  if (shared === "none") { toast("Only PDFs and pictures can be shared to Document Manager.", { error: true }); return; }
+  if (/^server\d+$/.test(shared)) { toast(`Added ${shared.slice(6)} shared document(s). Reading them now…`); return; }
+  const files = await takeSharedFiles();
+  if (!files.length) { toast("Those shared files were already added."); return; }
+  const skipped = files.filter((f) => !ALLOWED.test(f.name)).length;
+  if (skipped) toast(skipped > 1 ? `Skipped ${skipped} shared files that aren't PDFs or pictures.`
+    : "Skipped 1 shared file that isn't a PDF or picture.", { error: true, ttl: 8000 });
+  if (skipped < files.length) await uploadFiles(files);
+}
+
 (async function main() {
+  registerServiceWorker();
   init();
   const s = await api("/api/settings");
   state.types = s.doc_types;
@@ -1371,4 +1414,5 @@ function clearFilters() {
   const m = location.hash.match(/^#doc=(\d+)$/);
   if (m) openDoc(+m[1]);
   if (location.hash === "#scan") openScan(false);
+  await receiveShared();
 })();

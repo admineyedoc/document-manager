@@ -126,6 +126,20 @@ jobs:
           docker exec dm python -m app.auth disable-2fa
           test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass $B/api/settings)" = 200
 
+      - name: Installable app (manifest, service worker) and the share target
+        run: |
+          B=http://127.0.0.1:8765; H='content-type: application/json'
+          curl -sf -D - -o /tmp/manifest.json $B/manifest.webmanifest | grep -qi 'content-type: application/manifest+json'
+          python3 -c "import json; m=json.load(open('/tmp/manifest.json')); assert m['share_target']['action']=='/share' and m['icons']"
+          for f in sw.js icon-192.png icon-512.png icon-maskable-512.png logo-mark.svg; do curl -sf -o /dev/null $B/$f; done
+          printf '%%PDF-1.4 not really' > /tmp/shared.pdf
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' -F 'files=@/tmp/shared.pdf;type=application/pdf' $B/share)" \
+            = "$B/?shared=lost"
+          J=/tmp/jar-share
+          curl -sf -c $J -H "$H" -d '{"username":"admin","password":"ci-setup-pass"}' $B/api/login
+          curl -s -b $J -o /dev/null -w '%{redirect_url}\n' -F 'files=@/tmp/shared.pdf;type=application/pdf' $B/share \
+            | grep -q '/?shared=server'
+
       - name: Password reset prints a new setup code; the recovery key sets the new password
         run: |
           B=http://127.0.0.1:8765; H='content-type: application/json'

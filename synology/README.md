@@ -39,6 +39,10 @@ You're signed in. Change the password later in ⚙ Settings → Sign-in.
 **Two-factor & API tokens…** Add an authenticator app, a passkey (needs your HTTPS address), or both, and save the
 recovery codes.
 
+**On your phone:** open your HTTPS address and install it as an app (Android: Chrome **⋮ → Install app**; iPhone:
+Safari **Share → Add to Home Screen**). On Android, **Documents** then shows up in the share sheet, so you can send
+PDFs and photos to the library from any app.
+
 **After the NAS restarts** (or the container is updated), the library is **locked** until you sign in once. Until then,
 scans wait in the Scans folder, and they're imported as soon as you sign in. To have it unlock itself instead, set
 `DM_PASSWORD` in the compose file. That's less safe: anyone who can read the project's compose file can then unlock

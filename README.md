@@ -196,6 +196,29 @@ app's photos. For fine print, tap **Camera app** at the top of the live view.
 
 To jump straight to the camera, bookmark or add **`/#scan`** on your server to your Home Screen.
 
+## Installing it as an app (Android, iPhone, desktop)
+
+Document Manager can be installed like an app: its own icon, full screen without the browser bar, and its own
+entry in the app switcher. It's still the same app on your server, so it's always up to date. Installing needs your
+**HTTPS** address (e.g. through Cloudflare).
+
+- **Android (Chrome, Edge, Samsung Internet):** open the app, then **⋮ → Install app** (or **Add to Home screen**).
+  Long-press the icon for a **Scan** shortcut straight to the camera.
+- **iPhone / iPad (Safari):** **Share → Add to Home Screen**.
+- **Desktop (Chrome, Edge):** the install icon at the right of the address bar.
+
+### Share to Document Manager (Android)
+
+Once installed on Android, **Documents** appears in the Android share sheet. Share PDFs or pictures from Gmail,
+Files, Photos, WhatsApp or any other app, and they're added and read just like **Add documents**.
+- If you're signed out, or the library is locked after a restart, the files wait on the phone. Sign in and they're
+  uploaded, then deleted from the phone's browser storage.
+- Anything that isn't a PDF or picture is skipped, with a message.
+- iPhone and iPad don't let installed web apps receive shares. Use **Add documents** there.
+
+The installed app also shows a "Can't reach Document Manager" page with **Try again** when the server can't be
+reached. Nothing else is stored on the phone: documents always come from the server.
+
 ## Deleting and the trash
 
 Deleting a document moves it to the **Trash** (sidebar), and the message that appears has an **Undo** button.
@@ -270,7 +293,7 @@ app/mfa.py        two-factor sign-in (authenticator app, passkeys, recovery code
 app/export.py     decrypted copy of the library (python -m app.export)
 app/trash.py      trash: move, restore, 30-day clean-up
 app/db.py         SQLite (SQLCipher) schema, FTS5 search, facets
-app/static/       single-page UI (no build step)
+app/static/       single-page UI (no build step); manifest.webmanifest + sw.js make it installable and a share target
 tests/            end-to-end smoke test
 docs/             maintenance (backup/restore) guide
 synology/         Container Manager project + setup guide
