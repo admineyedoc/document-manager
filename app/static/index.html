@@ -239,6 +239,10 @@
             <button type="button" class="btn subtle" id="sign-out">Sign out</button>
           </span>
         </div>
+        <div class="small encryption-row" id="mfa-row">
+          <span id="mfa-text"></span>
+          <button type="button" class="btn subtle" id="open-security">Two-factor &amp; API tokens…</button>
+        </div>
         <div class="small encryption-row" id="encryption-row" hidden>
           <span id="encryption-text"></span>
           <a href="/recovery-key" class="btn subtle" id="show-recovery">Show recovery key…</a>
@@ -256,6 +260,66 @@
         <button value="cancel" class="btn subtle">Cancel</button>
         <button value="save" class="btn primary" id="settings-save">Save</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="security-dialog" class="security-dialog">
+    <form method="dialog" id="security-form" novalidate>
+      <h2>Two-factor sign-in &amp; API tokens</h2>
+      <label>Your password <span class="muted small">(needed for changes)</span>
+        <input type="password" id="sec-password" autocomplete="current-password">
+      </label>
+      <div class="pw-error small" id="sec-error" role="alert" hidden></div>
+
+      <fieldset class="watch-box">
+        <legend>Authenticator app</legend>
+        <div class="sec-row"><span id="totp-status"></span>
+          <span><button type="button" class="btn subtle" id="totp-setup">Set up…</button>
+          <button type="button" class="btn subtle" id="totp-remove" hidden>Remove</button></span></div>
+        <div id="totp-enroll" hidden>
+          <p class="small">Scan this with your authenticator app (Google Authenticator, 1Password, Authy, Microsoft Authenticator…),
+            then enter the 6-digit code it shows.</p>
+          <div class="qr" id="totp-qr"></div>
+          <div class="muted small">Can't scan? Enter this key: <code id="totp-secret"></code></div>
+          <div class="sec-row"><input type="text" id="totp-code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="8">
+            <button type="button" class="btn primary" id="totp-confirm">Turn on</button></div>
+        </div>
+      </fieldset>
+
+      <fieldset class="watch-box">
+        <legend>Passkeys &amp; security keys</legend>
+        <ul class="sec-list" id="passkey-list"></ul>
+        <div class="sec-row"><input type="text" id="passkey-name" placeholder="Name, e.g. iPhone or YubiKey" maxlength="60">
+          <button type="button" class="btn subtle" id="passkey-add">Add passkey…</button></div>
+        <div class="muted small" id="passkey-note"></div>
+      </fieldset>
+
+      <fieldset class="watch-box">
+        <legend>Recovery codes</legend>
+        <div class="sec-row"><span id="recovery-status"></span>
+          <button type="button" class="btn subtle" id="recovery-new" hidden>New codes…</button></div>
+        <div id="recovery-show" hidden>
+          <p class="small"><b>Save these codes now</b> — they're shown only once. Each one signs you in once if you lose your phone or key.</p>
+          <pre class="codes" id="recovery-codes"></pre>
+          <button type="button" class="btn subtle" id="recovery-copy">Copy</button>
+          <button type="button" class="btn subtle" id="recovery-download">Download</button>
+        </div>
+      </fieldset>
+
+      <fieldset class="watch-box">
+        <legend>API tokens for scripts</legend>
+        <div class="muted small">When two-factor sign-in is on, scripts can't use the password. Give each script its own token, sent as
+          <code>Authorization: Bearer &lt;token&gt;</code>. A token can also unlock the library after a restart, so keep it secret.</div>
+        <ul class="sec-list" id="token-list"></ul>
+        <div class="sec-row"><input type="text" id="token-name" placeholder="Name, e.g. backup script" maxlength="60">
+          <button type="button" class="btn subtle" id="token-create">Create token…</button></div>
+        <div id="token-show" hidden>
+          <p class="small"><b>Copy this token now</b> — it's shown only once.</p>
+          <pre class="codes" id="token-value"></pre>
+          <button type="button" class="btn subtle" id="token-copy">Copy</button>
+        </div>
+      </fieldset>
+      <div class="form-actions end"><button value="close" class="btn primary">Done</button></div>
     </form>
   </dialog>
 
@@ -354,6 +418,7 @@
   </div>
   <div class="toasts" id="toasts"></div>
 
+  <script src="/webauthn.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

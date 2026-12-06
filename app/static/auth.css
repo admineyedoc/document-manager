@@ -71,3 +71,5 @@ a { color: var(--accent); }
   .key-actions, .submit, #ack-row, .field-note { display: none !important; }
   .card { box-shadow: none; border: 0; }
 }
+.passkey-btn { width: 100%; margin: -4px 0 14px; padding: 9px; }
+input[readonly] { opacity: .7; }

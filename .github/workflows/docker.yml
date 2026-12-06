@@ -88,6 +88,44 @@ jobs:
           docker exec dm sh -c 'ls /tmp/export/files/*/*.pdf | grep -q Acme-Plumbing'
           echo "$KEY" > /tmp/recovery-key
 
+      - name: Two-factor sign-in and API tokens
+        run: |
+          B=http://127.0.0.1:8765; H='content-type: application/json'
+          J=/tmp/jar-2fa
+          curl -sf -c $J -H "$H" -d '{"username":"admin","password":"ci-setup-pass"}' $B/api/login
+          SECRET=$(curl -s -b $J -H "$H" -d '{"password":"ci-setup-pass"}' $B/api/security/totp/begin \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['secret'].replace(' ',''))")
+          totp() { docker exec dm python -c "import time; from app import mfa; print(mfa.totp_now('$SECRET', time.time() + $1))"; }
+          BODY=$(printf '{"code":"%s"}' "$(totp 0)")
+          RECOVERY=$(curl -s -b $J -c $J -H "$H" -d "$BODY" $B/api/security/totp/confirm \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['recovery_codes'][0])")
+          # The password alone no longer works, for browsers or scripts
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass $B/api/settings)" = 401
+          curl -s -H "$H" -d '{"username":"admin","password":"ci-setup-pass"}' $B/api/login | grep -q '"mfa_required":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" \
+            -d '{"username":"admin","password":"ci-setup-pass","code":"000000"}' $B/api/login)" = 401
+          BODY=$(printf '{"username":"admin","password":"ci-setup-pass","code":"%s"}' "$(totp 30)")
+          test "$(curl -s -c $J -o /dev/null -w '%{http_code}' -H "$H" -d "$BODY" $B/api/login)" = 200
+          # API token: works for the API, unlocks after a restart, can't touch security settings, can be revoked
+          TOKEN=$(curl -s -b $J -H "$H" -d '{"password":"ci-setup-pass","name":"ci"}' $B/api/security/tokens \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" $B/api/settings)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H "$H" -d '{}' \
+            $B/api/security/tokens)" = 403
+          docker restart dm
+          for i in $(seq 1 30); do curl -sf $B/healthz && break; sleep 1; done
+          curl -s "$B/api/documents?q=everyday%20checking" -H "Authorization: Bearer $TOKEN" | grep -q '"total":[1-9]'
+          docker exec dm python -m app.auth status | grep -q "Two-factor: on"
+          ID=$(echo "$TOKEN" | cut -d_ -f2)
+          J2=/tmp/jar-2fa-2
+          BODY=$(printf '{"username":"admin","password":"ci-setup-pass","code":"%s"}' "$RECOVERY")
+          curl -sf -c $J2 -H "$H" -d "$BODY" $B/api/login
+          curl -sf -b $J2 -X POST -H "$H" -d '{}' $B/api/security/tokens/$ID/revoke
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" $B/api/settings)" = 401
+          # Lost phone: turn it off from the container
+          docker exec dm python -m app.auth disable-2fa
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass $B/api/settings)" = 200
+
       - name: Password reset prints a new setup code; the recovery key sets the new password
         run: |
           B=http://127.0.0.1:8765; H='content-type: application/json'

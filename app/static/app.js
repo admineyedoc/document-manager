@@ -973,6 +973,7 @@ async function openSettings() {
     ? "🔒 Library encrypted (AES-256). Your password unlocks it after a restart."
     : "Library not encrypted.";
   $("#show-recovery").hidden = !enc.enabled;
+  $("#mfa-text").textContent = s.auth.mfa ? "🔐 Two-factor sign-in is on." : "Two-factor sign-in is off.";
   $("#list-fields").innerHTML = Object.entries(s.list_field_labels).map(([k, label]) =>
     `<label class="check-row"><input type="checkbox" data-field="${k}"${s.list_fields[k] ? " checked" : ""}> <span>${esc(label)}</span></label>`).join("");
   $("#app-version").textContent = `Document Manager ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
@@ -996,6 +997,143 @@ async function saveSettings(e) {
       backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ, list_fields,
     }),
   }).then(() => toast("Settings saved"), (err) => { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 8000 }); });
+}
+
+// ------------------------------------------------------------------ two-factor & API tokens
+const fmtUnix = (t) => t ? new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "never";
+
+async function secCall(path, body = {}) {
+  $("#sec-error").hidden = true;
+  try {
+    return await api(path, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("#sec-password").value, ...body }) });
+  } catch (e) {
+    $("#sec-error").textContent = e.message;
+    $("#sec-error").hidden = false;
+    if (/password/i.test(e.message)) $("#sec-password").focus();
+    throw e;
+  }
+}
+
+function needPassword() {
+  if ($("#sec-password").value) return false;
+  $("#sec-error").textContent = "Enter your password first.";
+  $("#sec-error").hidden = false;
+  $("#sec-password").focus();
+  return true;
+}
+
+function showRecoveryCodes(codes) {
+  if (!codes || !codes.length) return;
+  $("#recovery-codes").textContent = codes.join("\n");
+  $("#recovery-show").hidden = false;
+}
+
+async function renderSecurity() {
+  const s = await api("/api/security");
+  $("#mfa-text").textContent = s.enabled ? "🔐 Two-factor sign-in is on." : "Two-factor sign-in is off.";
+  $("#totp-status").textContent = s.totp ? "✓ On" : "Not set up";
+  $("#totp-setup").hidden = s.totp;
+  $("#totp-remove").hidden = !s.totp;
+  $("#passkey-list").innerHTML = s.passkeys.map((p) => `<li><span><b>${esc(p.name)}</b>
+      <span class="muted">· ${esc(p.rp_id)} · added ${fmtUnix(p.created)} · last used ${fmtUnix(p.last_used)}</span></span>
+      <button type="button" class="btn subtle" data-passkey-remove="${esc(p.id)}">Remove</button></li>`).join("")
+    || '<li class="muted">No passkeys yet.</li>';
+  const supported = window.passkeys && passkeys.supported();
+  $("#passkey-add").disabled = !supported;
+  $("#passkey-note").textContent = supported
+    ? `A passkey works only at ${s.site}, the address you're using now.`
+    : "Passkeys need HTTPS (or localhost) in a browser that supports them. Open the app over HTTPS to add one.";
+  $("#recovery-status").textContent = s.enabled ? `${s.recovery_codes_left} of 10 left` : "Created when two-factor sign-in is turned on.";
+  $("#recovery-new").hidden = !s.enabled;
+  $("#token-list").innerHTML = s.tokens.map((t) => `<li><span><b>${esc(t.name)}</b>
+      <span class="muted">· created ${fmtUnix(t.created)} · last used ${fmtUnix(t.last_used)}</span></span>
+      <button type="button" class="btn subtle" data-token-revoke="${esc(t.id)}">Revoke</button></li>`).join("")
+    || '<li class="muted">No tokens.</li>';
+}
+
+async function openSecurity() {
+  $("#security-form").reset();
+  for (const id of ["#sec-error", "#totp-enroll", "#recovery-show", "#token-show"]) $(id).hidden = true;
+  await renderSecurity();
+  $("#security-dialog").showModal();
+  $("#sec-password").focus();
+}
+
+function initSecurity() {
+  $("#open-security").addEventListener("click", () => openSecurity().catch((e) => toast(esc(e.message), { error: true })));
+  $("#security-form").addEventListener("keydown", (e) => {  // Enter in a field acts on that field, not "Done"
+    if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+    e.preventDefault();
+    const action = { "totp-code": "#totp-confirm", "passkey-name": "#passkey-add", "token-name": "#token-create" }[e.target.id];
+    if (action) $(action).click();
+  });
+  $("#totp-setup").addEventListener("click", async () => {
+    if (needPassword()) return;
+    const r = await secCall("/api/security/totp/begin");
+    $("#totp-qr").innerHTML = r.qr_svg;
+    $("#totp-secret").textContent = r.secret;
+    $("#totp-enroll").hidden = false;
+    $("#totp-code").focus();
+  });
+  $("#totp-confirm").addEventListener("click", async () => {
+    const r = await secCall("/api/security/totp/confirm", { code: $("#totp-code").value });
+    $("#totp-enroll").hidden = true;
+    showRecoveryCodes(r.recovery_codes);
+    toast("Authenticator app turned on. Other devices were signed out.");
+    renderSecurity();
+  });
+  $("#totp-remove").addEventListener("click", async () => {
+    if (needPassword() || !confirm("Remove the authenticator app?")) return;
+    await secCall("/api/security/totp/remove");
+    toast("Authenticator app removed");
+    renderSecurity();
+  });
+  $("#passkey-add").addEventListener("click", async () => {
+    if (needPassword()) return;
+    const options = await secCall("/api/security/passkeys/begin");
+    let credential;
+    try { credential = await passkeys.create(options); }
+    catch (e) { $("#sec-error").textContent = "The passkey wasn't created (" + e.message + ")"; $("#sec-error").hidden = false; return; }
+    const r = await secCall("/api/security/passkeys/finish", { credential, name: $("#passkey-name").value });
+    $("#passkey-name").value = "";
+    showRecoveryCodes(r.recovery_codes);
+    toast("Passkey added. Other devices were signed out.");
+    renderSecurity();
+  });
+  $("#passkey-list").addEventListener("click", async (e) => {
+    const id = e.target.dataset.passkeyRemove;
+    if (!id || needPassword() || !confirm("Remove this passkey?")) return;
+    await secCall(`/api/security/passkeys/${encodeURIComponent(id)}/remove`);
+    renderSecurity();
+  });
+  $("#recovery-new").addEventListener("click", async () => {
+    if (needPassword() || !confirm("Make 10 new recovery codes? The old ones stop working.")) return;
+    showRecoveryCodes((await secCall("/api/security/recovery-codes")).recovery_codes);
+    renderSecurity();
+  });
+  $("#recovery-copy").addEventListener("click", () => navigator.clipboard?.writeText($("#recovery-codes").textContent));
+  $("#recovery-download").addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([`Document Manager recovery codes (${location.host})\n\n${$("#recovery-codes").textContent}\n\nEach code works once.\n`], { type: "text/plain" }));
+    a.download = "document-manager-2fa-recovery-codes.txt";
+    a.click();
+  });
+  $("#token-create").addEventListener("click", async () => {
+    if (needPassword()) return;
+    const r = await secCall("/api/security/tokens", { name: $("#token-name").value });
+    $("#token-name").value = "";
+    $("#token-value").textContent = r.token;
+    $("#token-show").hidden = false;
+    renderSecurity();
+  });
+  $("#token-copy").addEventListener("click", () => navigator.clipboard?.writeText($("#token-value").textContent));
+  $("#token-list").addEventListener("click", async (e) => {
+    const id = e.target.dataset.tokenRevoke;
+    if (!id || !confirm("Revoke this token? Scripts using it stop working.")) return;
+    await secCall(`/api/security/tokens/${encodeURIComponent(id)}/revoke`);
+    renderSecurity();
+  });
 }
 
 // ------------------------------------------------------------------ backup
@@ -1192,6 +1330,7 @@ function init() {
   $("#settings-form").addEventListener("submit", saveSettings);
   $("#sign-out").addEventListener("click", signOut);
   $("#change-password").addEventListener("click", openPasswordDialog);
+  initSecurity();
   $("#password-form").addEventListener("submit", changePassword);
   $("#password-cancel").addEventListener("click", () => $("#password-dialog").close());
   $("#backup-now").addEventListener("click", backupNow);

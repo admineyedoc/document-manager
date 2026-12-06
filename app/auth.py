@@ -45,7 +45,8 @@ SETUP_FILE = config.DATA_DIR / "setup-code"
 SECRET_FILE = config.DATA_DIR / "session.key"
 
 _failures: dict[str, list[float]] = {}
-_cache: dict = {"stamp": None, "creds": None}
+_cache: dict = {"stamp": None, "creds": None, "data": None}
+_file_lock = threading.RLock()     # read-modify-write of auth.json (also holds 2FA and API tokens, see app/mfa.py)
 _keys: dict[str, bytes] = {}
 _basic_ok: dict[str, str] = {}      # sha256(header) -> password hash it was checked against
 _lock = threading.Lock()
@@ -91,27 +92,61 @@ def _write_private(path, data: bytes):
 
 def current() -> dict | None:
     """{"username", "hash"} if a password is set, else None. Re-read when the file changes (e.g. a reset)."""
+    _load()
+    return _cache["creds"]
+
+
+def _load():
     try:
         st = AUTH_FILE.stat()
     except FileNotFoundError:
-        _cache.update(stamp=None, creds=None)
-        return None
+        _cache.update(stamp=None, creds=None, data=None)
+        return
     stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
     if _cache["stamp"] != stamp:
         try:
             data = json.loads(AUTH_FILE.read_text())
-            creds = {"username": str(data["username"]), "hash": str(data["hash"])}
+            creds = {"username": str(data["username"]), "hash": str(data["hash"]),
+                     "epoch": int(data.get("session_epoch", 0))}
         except (OSError, ValueError, KeyError):
             log.error("%s is unreadable; sign-in is unavailable until it's fixed or reset "
                       "(python -m app.auth reset).", AUTH_FILE)
-            creds = {"username": "", "hash": ""}  # fail closed: nothing verifies against this
-        _cache.update(stamp=stamp, creds=creds)
-    return _cache["creds"]
+            data, creds = {}, {"username": "", "hash": "", "epoch": 0}  # fail closed: nothing verifies against this
+        _cache.update(stamp=stamp, creds=creds, data=data)
+
+
+def data() -> dict:
+    """A copy of everything in auth.json (password hash, 2FA, API tokens); {} if no password is set."""
+    _load()
+    return json.loads(json.dumps(_cache["data"] or {}))
+
+
+def update(change):
+    """Read-modify-write auth.json: change(data) edits the dict in place."""
+    with _file_lock:
+        _cache["stamp"] = None
+        d = data()
+        if not d.get("hash"):
+            raise RuntimeError("No password is set")
+        change(d)
+        d["updated"] = int(time.time())
+        _write_private(AUTH_FILE, json.dumps(d, indent=2).encode())
+        _cache["stamp"] = None
+
+
+def sign_out_everywhere():
+    """Invalidate every session cookie (callers re-issue the current browser's cookie)."""
+    update(lambda d: d.__setitem__("session_epoch", int(d.get("session_epoch", 0)) + 1))
 
 
 def save(username: str, password: str):
-    data = {"username": username, "hash": hash_password(password), "updated": int(time.time())}
-    _write_private(AUTH_FILE, json.dumps(data, indent=2).encode())
+    """Set the username and password, keeping 2FA and API tokens."""
+    with _file_lock:
+        _cache["stamp"] = None
+        d = data() if AUTH_FILE.exists() else {}
+        d.update(username=username, hash=hash_password(password), updated=int(time.time()))
+        _write_private(AUTH_FILE, json.dumps(d, indent=2).encode())
+        _cache["stamp"] = None
     SETUP_FILE.unlink(missing_ok=True)
 
 
@@ -172,6 +207,8 @@ def complete_setup(code: str, username: str, password: str, recovery_key: str = 
                 vault.recover(recovery_key, password)
             except vault.BadRecoveryKey as e:
                 raise PermissionError(str(e)) from None
+            if vault.exists():
+                vault.remove_token()  # API tokens from before the reset were deleted with auth.json
         save(username, password)
     log.info("Admin password set; sign-in is now required.")
 
@@ -255,7 +292,7 @@ def _secret() -> bytes:
 
 
 def _signing_key(creds: dict) -> bytes:
-    material = f"{creds['username']}\0{creds['hash']}"
+    material = f"{creds['username']}\0{creds['hash']}\0{creds.get('epoch', 0)}"
     if material not in _keys:
         _keys.clear()
         _keys[material] = hmac.new(_secret(), b"session-v2\0" + material.encode(), hashlib.sha256).digest()
@@ -395,8 +432,9 @@ def clear_failures(ip: str):
 # ----------------------------------------------------------------------------- command line
 
 def main(argv: list[str]) -> int:
-    """python -m app.auth reset   — forget the password and print a new setup code
-       python -m app.auth status  — show whether a password is set"""
+    """python -m app.auth reset        — forget the password (and 2FA, API tokens); print a new setup code
+       python -m app.auth disable-2fa  — turn two-factor authentication off (lost phone and recovery codes)
+       python -m app.auth status       — show whether a password and 2FA are set"""
     cmd = argv[0] if argv else "status"
     if cmd == "status":
         creds = current()
@@ -405,9 +443,22 @@ def main(argv: list[str]) -> int:
         elif env_managed():
             print(f"Password set by DM_PASSWORD (username: {config.AUTH_USERNAME}).")
         elif creds:
-            print(f"Password set (username: {creds['username']}).")
+            from . import mfa
+            m = mfa.summary()
+            print(f"Password set (username: {creds['username']}). Two-factor: "
+                  + (f"on (authenticator app: {'yes' if m['totp'] else 'no'}, passkeys: {len(m['passkeys'])}, "
+                     f"recovery codes left: {m['recovery_codes_left']})" if m["enabled"] else "off")
+                  + f". API tokens: {len(m['tokens'])}.")
         else:
             print(f"No password yet. Setup code: {setup_code(create=True)}")
+        return 0
+    if cmd == "disable-2fa":
+        if not current():
+            print("No password is set.", file=sys.stderr)
+            return 1
+        from . import mfa
+        mfa.disable_all()
+        print("Two-factor authentication is off: the password alone signs in again. Turn it back on in Settings.")
         return 0
     if cmd == "reset":
         if env_managed():

@@ -1,5 +1,6 @@
 """FastAPI app: REST API + static single-page front end."""
 import asyncio
+import json
 import logging
 import mimetypes
 import time
@@ -12,7 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, auth, backup, config, db, extract, lifecycle, ocr, processor, scan, trash, vault, watcher
+from . import ai, analyze, auth, backup, config, db, extract, lifecycle, mfa, ocr, processor, scan, trash, vault, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -44,8 +45,8 @@ async def no_stale_ui(request, call_next):
     return response
 
 
-PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/api/login", "/api/logout", "/api/setup",
-                "/api/auth/state"}
+PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/webauthn.js", "/api/login", "/api/logout",
+                "/api/setup", "/api/auth/state"}
 
 OPENING_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
@@ -94,12 +95,14 @@ async def require_login(request, call_next):
         if path.startswith("/api/") or request.method != "GET":
             return JSONResponse({"detail": "Set an admin password first"}, status_code=401)
         return RedirectResponse(auth.login_url(request, "/setup"), status_code=303)
+    request.state.via = None
     session = auth.read_token(request.cookies.get(auth.COOKIE))
     if session and not vault.unlocked():
         return _locked_response(request)
     if session and not lifecycle.ready():
         return _not_ready_response(request)
     if session:
+        request.state.via = "session"
         if path == "/" and not vault.recovery_key_saved():
             return RedirectResponse("/recovery-key", status_code=303)
         response = await call_next(request)
@@ -114,7 +117,28 @@ async def require_login(request, call_next):
         if wait := auth.retry_after(ip):
             return JSONResponse({"detail": auth.too_many_message(wait)}, status_code=429,
                                 headers={"Retry-After": str(wait)})
+        if header[:7].lower() == "bearer ":
+            token = header[7:].strip()
+            if mfa.check_token(token):
+                if not vault.unlocked() and not await asyncio.to_thread(mfa.unlock_with_token, token):
+                    if vault.exists():
+                        return JSONResponse({"detail": "The library is locked and this token can't unlock it. "
+                                                       "Sign in in the browser."}, status_code=401)
+                    return _locked_response(request)
+                if not lifecycle.ready():
+                    lifecycle.open_library()
+                    if not lifecycle.ready():
+                        return _not_ready_response(request)
+                request.state.via = "token"
+                return await call_next(request)
+            await auth.record_failure(ip)
+            return JSONResponse({"detail": "That API token isn't valid (revoked?)."}, status_code=401)
+        if mfa.enabled() and header[:6].lower() == "basic ":
+            return JSONResponse({"detail": "Two-factor authentication is on, so the password alone can't be used "
+                                           "here. Create an API token in Settings → Sign-in and send it as "
+                                           "'Authorization: Bearer <token>'."}, status_code=401)
         if await asyncio.to_thread(auth.basic_auth_ok, header):
+            request.state.via = "basic"
             if not vault.unlocked() or not lifecycle.ready():
                 import base64
                 password = base64.b64decode(header[6:]).decode("utf-8").partition(":")[2]
@@ -139,6 +163,8 @@ class Login(BaseModel):
     password: str = ""
     remember: bool = False
     recovery_key: str = ""
+    code: str = ""                       # 2FA: authenticator or recovery code
+    passkey: Optional[dict] = None       # 2FA: WebAuthn assertion (PublicKeyCredential JSON)
 
 
 class Setup(BaseModel):
@@ -181,6 +207,11 @@ def setup_page():
     if auth.current() is not None:
         return RedirectResponse("/login", status_code=303)
     return FileResponse(STATIC / "setup.html", media_type="text/html")
+
+
+@app.get("/webauthn.js")
+def webauthn_js():
+    return FileResponse(STATIC / "webauthn.js", media_type="text/javascript")
 
 
 @app.get("/auth.css")
@@ -247,12 +278,173 @@ async def login(body: Login, request: Request):
         await auth.record_failure(ip)
         log.warning("Failed sign-in for %r from %s", body.username[:64], ip)
         raise HTTPException(401, "Incorrect username or password.")
+    if mfa.enabled():
+        # The password is right; the second factor is checked in the same request (the page sends the password
+        # again with the code), so nothing is unlocked or issued until both are right.
+        rp_id, origin = webauthn_site(request)
+        ok = False
+        if body.passkey:
+            ok = await asyncio.to_thread(mfa.verify_passkey, body.passkey, rp_id, origin)
+        elif body.code.strip():
+            ok = await asyncio.to_thread(mfa.verify_code, body.code)
+        if not ok:
+            if body.passkey or body.code.strip():
+                await auth.record_failure(ip)
+                log.warning("Wrong second factor for %r from %s", body.username[:64], ip)
+            s = mfa.summary()
+            return JSONResponse({
+                "detail": ("That code isn't right." if body.code.strip() else
+                           "The passkey wasn't accepted." if body.passkey else "Enter your two-factor code."),
+                "mfa_required": True, "totp": s["totp"],
+                "passkey_options": json.loads(mfa.authentication_options(rp_id) or "null"),
+            }, status_code=401)
     if auth.enabled():
         await _unlock_after_sign_in(body.password, body.recovery_key, ip)
     auth.clear_failures(ip)
     response = JSONResponse({"ok": True})
     auth.set_cookie(response, request, auth.make_token(body.remember), body.remember)
     return response
+
+
+def webauthn_site(request: Request) -> tuple[str, str]:
+    """(relying-party id, origin) for passkeys: the host name the browser used, e.g. docs.example.com."""
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost"
+    host = host.split(",")[0].strip()
+    rp_id = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    return rp_id.strip("[]"), f"{'https' if auth.is_https(request) else 'http'}://{host}"
+
+
+# ----------------------------------------------------------------------------- two-factor & API tokens
+# Changing these needs a signed-in browser (not an API token) and, for anything that weakens or adds access,
+# the current password again.
+
+class SecurityAction(BaseModel):
+    password: str = ""
+    code: str = ""
+    name: str = ""
+    credential: Optional[dict] = None
+
+
+def _browser_only(request: Request):
+    if getattr(request.state, "via", None) != "session":
+        raise HTTPException(403, "Change sign-in security from the browser, signed in with your password.")
+
+
+async def _confirm_password(request: Request, password: str):
+    ip = _rate_limit(request)
+    creds = auth.current() or {}
+    if not await asyncio.to_thread(auth.check_credentials, creds.get("username", ""), password):
+        await auth.record_failure(ip)
+        raise HTTPException(400, "That password is incorrect.")
+    auth.clear_failures(ip)
+
+
+def _signed_out_others(request: Request, payload: dict) -> JSONResponse:
+    """After turning a second factor on: sign out every other session, keep this browser signed in."""
+    auth.sign_out_everywhere()
+    remember = auth.remember_flag(request.cookies.get(auth.COOKIE))
+    response = JSONResponse(payload)
+    auth.set_cookie(response, request, auth.make_token(remember), remember)
+    return response
+
+
+@app.get("/api/security")
+def security_status(request: Request):
+    _browser_only(request)
+    return mfa.summary() | {"site": webauthn_site(request)[0], "env_managed": auth.env_managed()}
+
+
+@app.post("/api/security/totp/begin")
+async def totp_begin(body: SecurityAction, request: Request):
+    _browser_only(request)
+    await _confirm_password(request, body.password)
+    return mfa.begin_totp((auth.current() or {}).get("username", "admin"))
+
+
+@app.post("/api/security/totp/confirm")
+async def totp_confirm(body: SecurityAction, request: Request):
+    _browser_only(request)
+    ip = _rate_limit(request)
+    try:
+        codes = mfa.confirm_totp(body.code)
+    except PermissionError as e:
+        await auth.record_failure(ip)
+        raise HTTPException(400, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    log.info("Two-factor: authenticator app turned on")
+    return _signed_out_others(request, {"ok": True, "recovery_codes": codes})
+
+
+@app.post("/api/security/totp/remove")
+async def totp_remove(body: SecurityAction, request: Request):
+    _browser_only(request)
+    await _confirm_password(request, body.password)
+    mfa.remove_totp()
+    log.info("Two-factor: authenticator app removed")
+    return {"ok": True}
+
+
+@app.post("/api/security/passkeys/begin")
+async def passkey_begin(body: SecurityAction, request: Request):
+    _browser_only(request)
+    await _confirm_password(request, body.password)
+    rp_id, _ = webauthn_site(request)
+    return json.loads(mfa.registration_options(rp_id, (auth.current() or {}).get("username", "admin")))
+
+
+@app.post("/api/security/passkeys/finish")
+async def passkey_finish(body: SecurityAction, request: Request):
+    _browser_only(request)
+    rp_id, origin = webauthn_site(request)
+    try:
+        codes = mfa.finish_registration(body.credential or {}, rp_id, origin, body.name)
+    except PermissionError as e:
+        raise HTTPException(400, str(e))
+    log.info("Two-factor: passkey added")
+    return _signed_out_others(request, {"ok": True, "recovery_codes": codes})
+
+
+@app.post("/api/security/passkeys/{passkey_id}/remove")
+async def passkey_remove(passkey_id: str, body: SecurityAction, request: Request):
+    _browser_only(request)
+    await _confirm_password(request, body.password)
+    try:
+        mfa.remove_passkey(passkey_id)
+    except KeyError:
+        raise HTTPException(404, "No such passkey")
+    log.info("Two-factor: passkey removed")
+    return {"ok": True}
+
+
+@app.post("/api/security/recovery-codes")
+async def recovery_codes(body: SecurityAction, request: Request):
+    _browser_only(request)
+    await _confirm_password(request, body.password)
+    try:
+        return {"recovery_codes": mfa.regenerate_recovery_codes()}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/security/tokens")
+async def token_create(body: SecurityAction, request: Request):
+    _browser_only(request)
+    await _confirm_password(request, body.password)
+    token = mfa.create_token(body.name)
+    log.info("API token created")
+    return {"token": token}
+
+
+@app.post("/api/security/tokens/{token_id}/revoke")
+def token_revoke(token_id: str, request: Request):
+    _browser_only(request)
+    try:
+        mfa.revoke_token(token_id)
+    except KeyError:
+        raise HTTPException(404, "No such token")
+    log.info("API token revoked")
+    return {"ok": True}
 
 
 @app.post("/api/logout")
@@ -264,6 +456,7 @@ def logout(request: Request):
 
 @app.post("/api/password")
 async def change_password(body: PasswordChange, request: Request):
+    _browser_only(request)
     if not auth.enabled():
         raise HTTPException(404, "Sign-in is disabled")
     if auth.env_managed():
@@ -292,7 +485,9 @@ def healthz():
 # ----------------------------------------------------------------------------- recovery key
 
 @app.get("/api/vault/recovery-key")
-def get_recovery_key():
+def get_recovery_key(request: Request):
+    if getattr(request.state, "via", None) == "token":
+        raise HTTPException(403, "API tokens can't read the recovery key.")
     """Shown once without a password, right after the library is encrypted, until marked as saved."""
     if not vault.exists():
         raise HTTPException(404, "The library isn't encrypted")
@@ -303,6 +498,7 @@ def get_recovery_key():
 
 @app.post("/api/vault/recovery-key")
 async def reveal_recovery_key(body: PasswordCheck, request: Request):
+    _browser_only(request)
     if not vault.exists():
         raise HTTPException(404, "The library isn't encrypted")
     ip = _rate_limit(request)
@@ -672,7 +868,6 @@ class Settings(BaseModel):
 
 def list_fields() -> dict[str, bool]:
     """Which parts of each document-list row are shown (saved choices over the defaults)."""
-    import json
     fields = {k: k not in config.LIST_FIELDS_OFF_BY_DEFAULT for k in config.LIST_FIELDS}
     try:
         saved = json.loads(db.get_setting("list_fields") or "{}")
@@ -700,7 +895,8 @@ def get_settings():
         "version": config.VERSION,
         "commit": config.COMMIT,
         "auth": {"enabled": auth.enabled(), "env_managed": auth.env_managed(),
-                 "username": (auth.current() or {}).get("username")},
+                 "username": (auth.current() or {}).get("username"), "mfa": mfa.enabled(),
+                 "tokens": len(auth.data().get("tokens", []))},
         "encryption": vault.status(),
         "list_fields": list_fields(),
         "list_field_labels": config.LIST_FIELDS,
@@ -728,7 +924,6 @@ def put_settings(body: Settings):
     if body.watch_enabled is not None:
         db.set_setting("watch_enabled", "1" if body.watch_enabled else "0")
     if body.list_fields is not None:
-        import json
         unknown = set(body.list_fields) - set(config.LIST_FIELDS)
         if unknown:
             raise HTTPException(400, f"Unknown list fields: {', '.join(sorted(unknown))}")

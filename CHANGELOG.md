@@ -9,6 +9,20 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-06
+
+### Added
+- **Two-factor sign-in** (⚙ Settings → Sign-in → Two-factor & API tokens). Use an **authenticator app** (TOTP, set
+  up with a QR code), **passkeys or security keys** (Face ID, Touch ID, Windows Hello, YubiKey), or both. You also get
+  10 one-time **recovery codes**. Turning it on signs out other browsers, and every change asks for the password.
+  `python -m app.auth disable-2fa` turns it off if the phone and codes are lost.
+- **API tokens** for scripts. With two-factor sign-in on, the password alone (HTTP Basic) is refused. Named,
+  revocable tokens (`Authorization: Bearer dmt_…`) take its place. They can also unlock the encrypted library after a
+  restart, but can't change sign-in settings or read the recovery key.
+
+### Changed
+- Existing sessions are signed out once by this update (the session format changed).
+
 ## [2.1.1] - 2026-12-06
 
 ### Fixed

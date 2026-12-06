@@ -33,7 +33,25 @@ asks for a **setup code** that is printed in the container log (`docker compose 
   then remove it from your compose file.
 - **No sign-in at all:** `DM_AUTH=off`, only for a machine nobody else can reach. The library is then **not encrypted**,
   and an already-encrypted library refuses to start this way.
-- Scripts can sign in with HTTP Basic auth, e.g. `curl -u admin:… http://…/api/documents`.
+- Scripts can sign in with HTTP Basic auth, e.g. `curl -u admin:… http://…/api/documents`, until two-factor sign-in
+  is turned on. After that they need an API token (below).
+
+#### Two-factor sign-in and API tokens
+
+In ⚙ Settings → Sign-in → **Two-factor & API tokens…** (your password is asked again for every change):
+- **Authenticator app:** scan the QR code with Google Authenticator, 1Password, Authy, Microsoft Authenticator or
+  similar, and enter the 6-digit code to turn it on.
+- **Passkeys & security keys:** Face ID, Touch ID, Windows Hello, a YubiKey… A passkey works only at the address you
+  created it on (e.g. `docs.example.com`), and only over HTTPS. Add one per device or address.
+- Either one is enough at sign-in. Turning a second factor on signs out every other browser.
+- **Recovery codes:** 10 one-time codes, shown when two-factor sign-in is turned on. Each one replaces a code once if
+  you lose your phone or key. **New codes…** replaces them.
+- **Lost everything:** `docker exec document-manager python -m app.auth disable-2fa` turns two-factor sign-in off.
+- **API tokens for scripts:** once two-factor sign-in is on, the password alone (HTTP Basic) is refused. Create a
+  token per script and send it as `Authorization: Bearer dmt_…`
+  (`curl -H "Authorization: Bearer $TOKEN" http://…/api/documents`). Tokens are shown once and stored only as a hash.
+  They can unlock the encrypted library after a restart, but can't change the password, two-factor settings or
+  tokens, or read the recovery key. Revoke a token to cut it off.
 
 > **Security:** use HTTPS (a reverse proxy, Cloudflare Tunnel, or Tailscale) whenever other devices reach the app.
 > Five wrong passwords or setup codes from one address lock it out for 15 minutes.
@@ -241,6 +259,7 @@ app/backup.py     database snapshots + library consistency check
 app/vault.py      encryption at rest: keys, recovery key, encrypted file format, hidden file names
 app/migrate.py    one-time encryption of an existing library
 app/lifecycle.py  locked → opening → ready: unlock at sign-in, then start background work
+app/mfa.py        two-factor sign-in (authenticator app, passkeys, recovery codes) and API tokens
 app/export.py     decrypted copy of the library (python -m app.export)
 app/trash.py      trash: move, restore, 30-day clean-up
 app/db.py         SQLite (SQLCipher) schema, FTS5 search, facets

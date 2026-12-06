@@ -445,3 +445,18 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .trash-bar .btn { padding: 4px 10px; }
 .toast-btn { border: 0; background: transparent; color: var(--accent); font-weight: 650; cursor: pointer; padding: 2px 4px; margin-left: 6px; }
 .small-btn { padding: 2px 10px; margin-left: 6px; font-size: 13px; }
+
+/* ---------- two-factor & API tokens dialog ---------- */
+.security-dialog { width: min(560px, 94vw); }
+.security-dialog fieldset { margin-top: 12px; }
+.sec-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.sec-row input { flex: 1 1 180px; min-width: 0; }
+.sec-list { list-style: none; margin: 6px 0; padding: 0; }
+.sec-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0;
+               border-bottom: 1px solid var(--line); font-size: 13px; }
+.sec-list li:last-child { border-bottom: 0; }
+.security-dialog .qr { display: flex; justify-content: center; margin: 8px 0; }
+.security-dialog .qr svg { width: 180px; height: 180px; background: #fff; border-radius: 6px; }
+.security-dialog pre.codes { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+  font-size: 13px; columns: 2; white-space: pre; user-select: all; }
+#token-value { columns: 1 !important; white-space: pre-wrap !important; word-break: break-all; }

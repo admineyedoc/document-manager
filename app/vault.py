@@ -245,6 +245,55 @@ def set_password(password: str):
         _write(data)
 
 
+def _token_kek(secret: str) -> bytes:
+    return _hkdf(secret.encode(), b"dm-token-kek-v1")  # API tokens are 256-bit random: no slow KDF needed
+
+
+def add_token(token_id: str, secret: str):
+    """Let an API token unlock the library (its own wrapping of the master key)."""
+    with _lock:
+        if not unlocked():
+            raise Locked("Unlock the library first")
+        data = _read()
+        nonce = secrets.token_bytes(12)
+        wrapped = AESGCM(_token_kek(secret)).encrypt(nonce, _master, b"dm-vault-token-v1")
+        data.setdefault("tokens", {})[token_id] = _b64(nonce + wrapped)
+        _write(data)
+
+
+def remove_token(token_id: str | None = None):
+    """Remove one token's wrapping (or all of them, with None)."""
+    with _lock:
+        data = _read()
+        if token_id is None:
+            data.pop("tokens", None)
+        else:
+            data.get("tokens", {}).pop(token_id, None)
+        _write(data)
+
+
+def unlock_with_token(token_id: str, secret: str) -> bool:
+    with _lock:
+        if unlocked():
+            return True
+        if not exists():
+            return False
+        data = _read()
+        blob = data.get("tokens", {}).get(token_id)
+        if not blob:
+            return False
+        raw = _unb64(blob)
+        try:
+            master = AESGCM(_token_kek(secret)).decrypt(raw[:12], raw[12:], b"dm-vault-token-v1")
+        except InvalidTag:
+            return False
+        if not hmac.compare_digest(_check_value(master), data["check"]):
+            return False
+        _set_master(master)
+        log.info("Library unlocked with an API token.")
+        return True
+
+
 def recover(key_text: str, password: str):
     """Unlock with the recovery key and make `password` the one that opens the library from now on.
     Also rebuilds a missing vault.json."""

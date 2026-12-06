@@ -35,6 +35,10 @@ You're signed in. Change the password later in ⚙ Settings → Sign-in.
    encrypted with a key that only your password, or this recovery key, can unlock. Save it in a password manager or
    print it, and keep it off the NAS. Without the password or this key, nobody can read your documents again.
 
+**Two-factor sign-in (recommended once you reach the app from outside your home):** ⚙ Settings → Sign-in →
+**Two-factor & API tokens…** Add an authenticator app, a passkey (needs your HTTPS address), or both, and save the
+recovery codes.
+
 **After the NAS restarts** (or the container is updated), the library is **locked** until you sign in once. Until then,
 scans wait in the Scans folder, and they're imported as soon as you sign in. To have it unlock itself instead, set
 `DM_PASSWORD` in the compose file. That's less safe: anyone who can read the project's compose file can then unlock

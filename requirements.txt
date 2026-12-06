@@ -16,12 +16,17 @@ anyio==4.16.0
     #   fastapi
     #   httpx2
     #   starlette
+cbor2==6.3.0
+    # via webauthn
 cffi==2.1.1
     # via cryptography
 click==8.5.1
     # via uvicorn
 cryptography==51.0.1
-    # via -r requirements.in
+    # via
+    #   -r requirements.in
+    #   pyopenssl
+    #   webauthn
 docstring-parser==0.18.0
     # via anthropic
 fastapi==0.165.0
@@ -74,6 +79,12 @@ protobuf==7.36.2
     # via onnxruntime
 psutil==7.2.2
     # via pymupdf
+pyasn1==0.6.5
+    # via
+    #   pyasn1-modules
+    #   webauthn
+pyasn1-modules==0.4.2
+    # via webauthn
 pycparser==3.12
     # via cffi
 pydantic==2.14.4
@@ -95,12 +106,16 @@ pymupdf4llm==2.2
     # via
     #   pymupdf
     #   pymupdf-layout
+pyopenssl==26.5.1
+    # via webauthn
 pytesseract==0.3.13
     # via -r requirements.in
 python-multipart==0.0.34
     # via -r requirements.in
 pyyaml==6.0.4
     # via pymupdf
+segno==1.6.6
+    # via -r requirements.in
 sniffio==1.3.1
     # via anthropic
 sqlcipher3-wheels==0.5.7
@@ -129,4 +144,6 @@ typing-inspection==0.4.5
 tzdata==2026.6
     # via -r requirements.in
 uvicorn==0.55.0
+    # via -r requirements.in
+webauthn==3.0.1
     # via -r requirements.in
