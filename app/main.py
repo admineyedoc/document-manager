@@ -191,13 +191,32 @@ def _rate_limit(request: Request) -> str:
     return ip
 
 
+# Pages link their CSS/JS as e.g. /app.js?v=<version>, so after an update every browser and any cache in between
+# (Cloudflare caches .js and .css by default) fetches the new files instead of serving old ones.
+ASSET_TAG = (f"{config.VERSION}-{config.COMMIT}" if config.COMMIT else config.VERSION) \
+    if config.VERSION != "dev" else str(int(time.time()))
+_pages: dict[str, str] = {}
+
+
+def _page(name: str) -> HTMLResponse:
+    if name not in _pages or config.VERSION == "dev":
+        _pages[name] = (STATIC / name).read_text().replace("__V__", ASSET_TAG)
+    return HTMLResponse(_pages[name])
+
+
+@app.get("/")
+@app.get("/index.html")
+def index_page():
+    return _page("index.html")
+
+
 @app.get("/login")
 def login_page():
     if not auth.enabled():
         return RedirectResponse("/", status_code=303)
     if auth.current() is None:
         return RedirectResponse("/setup", status_code=303)
-    return FileResponse(STATIC / "login.html", media_type="text/html")
+    return _page("login.html")
 
 
 @app.get("/setup")
@@ -206,7 +225,7 @@ def setup_page():
         return RedirectResponse("/", status_code=303)
     if auth.current() is not None:
         return RedirectResponse("/login", status_code=303)
-    return FileResponse(STATIC / "setup.html", media_type="text/html")
+    return _page("setup.html")
 
 
 @app.get("/webauthn.js")
@@ -221,7 +240,7 @@ def auth_css():
 
 @app.get("/recovery-key")
 def recovery_key_page():
-    return FileResponse(STATIC / "recovery.html", media_type="text/html")
+    return _page("recovery.html")
 
 
 @app.get("/api/auth/state")

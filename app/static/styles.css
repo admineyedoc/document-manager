@@ -256,6 +256,8 @@ fieldset { min-width: 0; }  /* default min-content lets long paths widen the dia
 .drop-zone[data-drop="asis"] { border-color: var(--muted); color: var(--text); }
 .drop-zone:hover, .drop-zone.over { background: var(--accent-soft); }
 .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: flex; flex-direction: column; gap: 8px; max-width: 380px; }
+.toasts[popover] { inset: auto 18px 18px auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; color: inherit; }
+.toasts[popover]:not(:popover-open) { display: none; }
 .toast { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 .toast.error { border-color: var(--danger); }
 

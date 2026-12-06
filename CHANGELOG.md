@@ -9,6 +9,14 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-06
+
+### Fixed
+- **Two-factor & API tokens…** in Settings did nothing for some people. The dialog now opens straight away, and any
+  problem loading it shows inside the dialog. Error messages also show above open dialogs instead of behind them.
+- After an update, browsers and proxies such as Cloudflare always load the new app files: pages now link them as
+  `app.js?v=<version>`.
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

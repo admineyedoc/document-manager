@@ -98,7 +98,20 @@ function toast(msg, { error = false, spin = false, ttl = 4000 } = {}) {
   const el = document.createElement("div");
   el.className = "toast" + (error ? " error" : "");
   el.innerHTML = (spin ? '<span class="spinner"></span>' : "") + `<div>${msg}</div>`;
-  $("#toasts").append(el);
+  const box = $("#toasts");
+  box.append(el);
+  // A popover sits in the top layer, so messages show above an open dialog (e.g. errors in Settings)
+  if (box.showPopover) {
+    try {
+      if (box.matches(":popover-open")) box.hidePopover();
+      box.showPopover();  // re-show so it's above a dialog opened since
+    } catch (e) { /* older browsers: shown in the page as before */ }
+  }
+  const detach = el.remove.bind(el);
+  el.remove = () => {
+    detach();
+    if (!box.children.length && box.hidePopover && box.matches(":popover-open")) box.hidePopover();
+  };
   if (ttl) setTimeout(() => el.remove(), ttl);
   return el;
 }
@@ -1055,13 +1068,18 @@ async function renderSecurity() {
 async function openSecurity() {
   $("#security-form").reset();
   for (const id of ["#sec-error", "#totp-enroll", "#recovery-show", "#token-show"]) $(id).hidden = true;
-  await renderSecurity();
-  $("#security-dialog").showModal();
+  $("#security-dialog").showModal();  // open first, so a problem loading the status shows here instead of nowhere
   $("#sec-password").focus();
+  try {
+    await renderSecurity();
+  } catch (e) {
+    $("#sec-error").textContent = `Couldn't load the two-factor settings: ${e.message}`;
+    $("#sec-error").hidden = false;
+  }
 }
 
 function initSecurity() {
-  $("#open-security").addEventListener("click", () => openSecurity().catch((e) => toast(esc(e.message), { error: true })));
+  $("#open-security").addEventListener("click", openSecurity);
   $("#security-form").addEventListener("keydown", (e) => {  // Enter in a field acts on that field, not "Done"
     if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
     e.preventDefault();
