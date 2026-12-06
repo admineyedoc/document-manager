@@ -9,6 +9,12 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-06
+
+### Fixed
+- The Settings dialog and the rest of the app are never cached, by the browser or by a proxy such as Cloudflare
+  (`Cache-Control: no-store`), so settings always show their current values.
+
 ## [2.1.0] - 2026-12-06
 
 ### Added

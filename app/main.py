@@ -35,10 +35,12 @@ app = FastAPI(title="Document Manager", version=config.VERSION, lifespan=lifespa
 
 @app.middleware("http")
 async def no_stale_ui(request, call_next):
-    """Make browsers revalidate the UI files (cheap 304s via ETag) so updates show up without a hard refresh."""
+    """Never let browsers or a proxy in front (Cloudflare) keep a copy of the pages, the UI files or API answers
+    such as /api/settings, so settings and updates always show their current state. Responses that set their own
+    policy (thumbnails, camera-scan previews, document files) keep it."""
     response = await call_next(request)
-    if not request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-cache"
+    if not request.url.path.startswith("/api/") or "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
