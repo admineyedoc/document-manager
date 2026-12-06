@@ -989,7 +989,7 @@ async function openSettings() {
   $("#mfa-text").textContent = s.auth.mfa ? "🔐 Two-factor sign-in is on." : "Two-factor sign-in is off.";
   $("#list-fields").innerHTML = Object.entries(s.list_field_labels).map(([k, label]) =>
     `<label class="check-row"><input type="checkbox" data-field="${k}"${s.list_fields[k] ? " checked" : ""}> <span>${esc(label)}</span></label>`).join("");
-  $("#app-version").textContent = `Document Manager ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
+  $("#app-version").textContent = `Document Manager by bah software · ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
   try { $("#settings-usage").innerHTML = usageTable(await api("/api/usage")); } catch {}
   $("#settings").showModal();
 }
@@ -1133,7 +1133,7 @@ function initSecurity() {
   $("#recovery-copy").addEventListener("click", () => navigator.clipboard?.writeText($("#recovery-codes").textContent));
   $("#recovery-download").addEventListener("click", () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([`Document Manager recovery codes (${location.host})\n\n${$("#recovery-codes").textContent}\n\nEach code works once.\n`], { type: "text/plain" }));
+    a.href = URL.createObjectURL(new Blob([`Document Manager by bah software: two-factor recovery codes (${location.host})\n\n${$("#recovery-codes").textContent}\n\nEach code works once.\n`], { type: "text/plain" }));
     a.download = "document-manager-2fa-recovery-codes.txt";
     a.click();
   });

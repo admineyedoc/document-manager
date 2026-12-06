@@ -31,7 +31,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Document Manager", version=config.VERSION, lifespan=lifespan)
+app = FastAPI(title="Document Manager by bah software", version=config.VERSION, lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -45,12 +45,13 @@ async def no_stale_ui(request, call_next):
     return response
 
 
-PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/webauthn.js", "/api/login", "/api/logout",
-                "/api/setup", "/api/auth/state"}
+PUBLIC_PATHS = {"/healthz", "/login", "/setup", "/auth.css", "/webauthn.js", "/logo-mark.svg", "/apple-touch-icon.png",
+                "/api/login", "/api/logout", "/api/setup", "/api/auth/state"}
 
 OPENING_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
-<title>Opening · Document Manager</title><link rel="stylesheet" href="/auth.css"></head>
+<title>Opening · Document Manager</title><link rel="icon" type="image/svg+xml" href="/logo-mark.svg">
+<link rel="stylesheet" href="/auth.css"></head>
 <body><main><div class="card"><h1>{title}</h1><p class="lead">{text}</p></div></main></body></html>"""
 
 

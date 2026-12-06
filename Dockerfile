@@ -1,6 +1,8 @@
-# Document Manager — Linux container with Tesseract OCR (English + French + orientation detection)
+# Document Manager by bah software — Linux container with Tesseract OCR (English + French + orientation detection)
 FROM python:3.14-slim
 LABEL org.opencontainers.image.source="https://github.com/admineyedoc/document-manager" \
+      org.opencontainers.image.title="Document Manager by bah software" \
+      org.opencontainers.image.vendor="bah software" \
       org.opencontainers.image.description="Local-first document ingestion, renaming and search"
 
 ARG OCR_LANG_PACKS="tesseract-ocr-eng tesseract-ocr-fra"

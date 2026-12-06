@@ -59,7 +59,11 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15px; color: var(--accent); white-space: nowrap; }
-.brand span { color: var(--text); }
+.brand img { display: block; flex: none; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text .name { color: var(--text); }
+.brand-text .byline { font-size: 11px; font-weight: 450; color: var(--muted); letter-spacing: .1px; }
+.byline b { color: var(--accent); font-weight: 700; }
 .search { flex: 1; display: flex; align-items: center; gap: 8px; max-width: 720px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 0 14px; color: var(--muted); }
 .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -266,7 +270,7 @@ fieldset { min-width: 0; }  /* default min-content lets long paths widen the dia
   .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); display: none; }
   .sidebar.open { display: block; }
   .drawer-body { grid-template-columns: 1fr; grid-template-rows: 50vh auto; overflow-y: auto; }
-  .brand span { display: none; }
+  .brand-text { display: none; }
   .results { padding: 12px 12px 40px; }
 }
 

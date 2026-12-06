@@ -22,7 +22,11 @@ body {
 main { width: 100%; max-width: 360px; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px;
          font-size: 19px; font-weight: 650; color: var(--accent); }
-.brand span { color: var(--text); }
+.brand img { display: block; flex: none; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.brand-text .name { color: var(--text); }
+.brand-text .byline { font-size: 13px; font-weight: 450; color: var(--muted); }
+.byline b { color: var(--accent); font-weight: 700; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
         padding: 26px 24px 22px; }
 h1 { margin: 0 0 18px; font-size: 17px; font-weight: 600; }

@@ -1,4 +1,4 @@
-# Maintenance: backup and restore
+# Document Manager by bah software · Maintenance: backup and restore
 
 Everything Document Manager knows lives in **one folder**, the library (`/data` in the container):
 

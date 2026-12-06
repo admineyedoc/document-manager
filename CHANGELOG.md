@@ -9,6 +9,16 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-06
+
+### Added
+- **New logo.** The official name is now **Document Manager by bah software**. The app header, sign-in, setup and
+  recovery-key pages show the new logo with "by bah software", and so do the browser tab icon, a new home-screen icon
+  for iPhone and iPad, the README, and the container image's title and vendor labels.
+
+### Changed
+- The MIT license is now held by **bah software**.
+
 ## [2.2.1] - 2026-12-06
 
 ### Fixed

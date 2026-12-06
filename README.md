@@ -1,7 +1,14 @@
-# Document Manager
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo.svg" alt="Document Manager by bah software" width="380">
+  </picture>
+</p>
 
-A self-hosted web app that ingests PDFs and photos/scans of documents, reads them **on your own server**, renames
-and files them by their contents, and lets you search everything.
+# Document Manager by bah software
+
+**Document Manager** is a self-hosted web app from **bah software**. It ingests PDFs and photos/scans of documents,
+reads them **on your own server**, renames and files them by their contents, and lets you search everything.
 
 It runs in **Docker** on any Linux server, NAS, or desktop with Docker (Intel/AMD or ARM). Everything is local; nothing
 leaves the server unless the optional AI fallback is triggered.
@@ -284,6 +291,13 @@ pip install pip-tools
 pip-compile --strip-extras --no-emit-index-url requirements.in
 ```
 
+## Logo
+
+The logo files are in [`docs/`](docs): `logo.svg` (for light backgrounds), `logo-dark.svg` (for dark backgrounds),
+and the square app icon `app/static/logo-mark.svg` (also used as the browser tab icon and, as
+`apple-touch-icon.png`, the home-screen icon). Write the name as **Document Manager by bah software**, with
+"bah software" always in lowercase.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, © 2026 bah software. See [LICENSE](LICENSE).

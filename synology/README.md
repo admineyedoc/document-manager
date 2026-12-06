@@ -1,4 +1,4 @@
-# Running Document Manager on a Synology NAS
+# Running Document Manager by bah software on a Synology NAS
 
 The NAS downloads a prebuilt image, `ghcr.io/admineyedoc/document-manager:latest`. It's published for both
 Intel/AMD and ARM, so it works on any NAS that can run **Container Manager** (DSM 7.2 or newer). Check Package Center
