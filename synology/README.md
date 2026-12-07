@@ -21,7 +21,6 @@ to see whether your model has Container Manager.
 3. **Source:** "Create docker-compose.yml". Paste [`docker-compose.yml`](docker-compose.yml) and edit:
    - `user:` your `uid:gid` from step 1
    - the two volume paths, if yours differ
-   - `ANTHROPIC_API_KEY`: optional; leave it empty for local-only processing
 4. Click **Next**, then **Done**. Container Manager downloads the image and starts it.
 
 Open `http://<nas-ip>:8765` from any computer or phone **on your home network**. The first time, it asks you to

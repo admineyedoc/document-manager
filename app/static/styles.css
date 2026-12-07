@@ -452,6 +452,10 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .toast-btn { border: 0; background: transparent; color: var(--accent); font-weight: 650; cursor: pointer; padding: 2px 4px; margin-left: 6px; }
 .small-btn { padding: 2px 10px; margin-left: 6px; font-size: 13px; }
 
+/* ---------- Anthropic API key (Settings → AI) ---------- */
+.ai-key-box { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.ai-key-box .sec-row input { flex: 1 1 220px; min-width: 0; }
+
 /* ---------- two-factor & API tokens dialog ---------- */
 .security-dialog { width: min(560px, 94vw); }
 .security-dialog fieldset { margin-top: 12px; }

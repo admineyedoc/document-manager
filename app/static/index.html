@@ -198,6 +198,17 @@
         <select name="ai_model" id="ai-model"></select>
       </label>
       <div class="muted small" id="ai-model-note"></div>
+      <div class="ai-key-box" id="ai-key-box">
+        <div class="sec-row"><span><b>Anthropic API key</b> <span id="ai-key-status" class="muted small"></span></span>
+          <button type="button" class="btn subtle" id="ai-key-remove" hidden>Remove</button></div>
+        <div class="sec-row" id="ai-key-edit">
+          <input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Anthropic API key">
+          <button type="button" class="btn subtle" id="ai-key-save">Save key</button>
+        </div>
+        <div class="muted small" id="ai-key-note">Create a key in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console</a>.
+          It's checked with Anthropic, then kept in the encrypted library. It's never shown again in full.</div>
+        <div class="pw-error small" id="ai-key-error" role="alert" hidden></div>
+      </div>
       <fieldset class="watch-box list-fields-box">
         <legend>Document list</legend>
         <div class="muted small">Choose what each document in the list shows. Status (queued, error, trash) is always shown.</div>

@@ -1,7 +1,8 @@
 """Claude fallback for documents the local pipeline can't read or understand well.
 
 Only called when local OCR/analysis is weak (auto mode), when forced per-document, or in 'always' mode.
-Credentials come from the environment (ANTHROPIC_API_KEY) or an `ant auth login` profile.
+Credentials: an API key entered in Settings (kept in the encrypted database), or ANTHROPIC_API_KEY in the
+container's environment (which wins if both are set), or an `ant auth login` profile.
 """
 import base64
 import io
@@ -15,7 +16,7 @@ from PIL import Image
 
 from . import config
 from .analyze import DOC_TYPES
-from . import extract, vault
+from . import db, extract, vault
 from .extract import load_image
 
 log = logging.getLogger(__name__)
@@ -106,23 +107,76 @@ def _usage(resp, requested_model: str) -> dict:
     return d
 
 
+KEY_SETTING = "anthropic_api_key"
+NO_KEY = "No Anthropic API key. Add one in ⚙ Settings → AI assistance."
+
+
+def _env_key() -> str | None:
+    return os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or None
+
+
+def saved_key() -> str | None:
+    """The key entered in Settings, from the (encrypted) database; None if there's none or the library is locked."""
+    try:
+        return db.get_setting(KEY_SETTING) or None
+    except Exception:
+        return None
+
+
+def key_source() -> str | None:
+    """Where the credentials come from: "env" (compose file), "settings", "profile" (ant auth login) or None."""
+    if _env_key():
+        return "env"
+    if saved_key():
+        return "settings"
+    if (Path.home() / ".config" / "anthropic").exists():
+        return "profile"
+    return None
+
+
+def masked_key() -> str | None:
+    key = _env_key() or saved_key()
+    if not key:
+        return None
+    return f"{key[:7]}…{key[-4:]}" if len(key) > 16 else "…"
+
+
 def credentials_available() -> bool:
-    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
-        return True
-    return (Path.home() / ".config" / "anthropic").exists()
+    return key_source() is not None
 
 
 _client = None
+_client_key = None
 
 
 def client() -> anthropic.Anthropic:
-    global _client
-    if _client is None:
+    """The SDK client; rebuilt when the key in Settings changes. The environment variable, if set, wins and is
+    picked up by the SDK itself."""
+    global _client, _client_key
+    key = None if _env_key() else saved_key()
+    if _client is None or key != _client_key:
         try:
-            _client = anthropic.Anthropic(timeout=300.0, max_retries=3)
+            _client = (anthropic.Anthropic(api_key=key, timeout=300.0, max_retries=3) if key
+                       else anthropic.Anthropic(timeout=300.0, max_retries=3))
         except Exception as e:  # no credentials resolved
             raise AIUnavailable(str(e)) from e
+        _client_key = key
     return _client
+
+
+def check_key(key: str) -> str | None:
+    """Try a key with a free request (list the models). Returns None if it works, else a message for the person."""
+    try:
+        anthropic.Anthropic(api_key=key, timeout=20.0, max_retries=1).models.list(limit=1)
+    except anthropic.AuthenticationError:
+        return "Anthropic didn't accept that key. Check that you copied all of it."
+    except anthropic.PermissionDeniedError:
+        return "That key isn't allowed to use the API. Check its workspace and permissions in the Claude Console."
+    except anthropic.APIConnectionError:
+        return "Couldn't reach Anthropic to check the key. Check the server's internet connection."
+    except anthropic.APIStatusError as e:
+        return f"Anthropic couldn't check the key right now (error {e.status_code}). Try again shortly."
+    return None
 
 
 def _img_block(img: Image.Image) -> dict:
@@ -156,7 +210,7 @@ def analyze_document(path: Path, local_text: str, want_transcription: bool, mode
     """Ask Claude for structured metadata. Returns (result matching SCHEMA, usage).
     Raises AIResultError (carrying usage) when a billed call yields nothing usable."""
     if not credentials_available():
-        raise AIUnavailable("No Anthropic credentials found (set ANTHROPIC_API_KEY or run `ant auth login`).")
+        raise AIUnavailable(NO_KEY)
     hint = local_text.strip()[:6000]
     instructions = (
         "Extract the filing metadata for this document.\n"

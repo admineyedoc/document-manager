@@ -43,9 +43,15 @@ def export(out: Path, with_db: bool = True) -> tuple[int, list[str]]:
             if vault.unlocked():
                 con.execute("ATTACH DATABASE ? AS plain KEY ''", (str(target),))
                 con.execute("SELECT sqlcipher_export('plain')")
+                con.execute("DELETE FROM plain.settings WHERE key = 'anthropic_api_key'")  # secrets stay encrypted
+                con.commit()
                 con.execute("DETACH DATABASE plain")
             else:
                 con.execute("VACUUM INTO ?", (str(target),))
+                con.execute("ATTACH DATABASE ? AS plain", (str(target),))
+                con.execute("DELETE FROM plain.settings WHERE key = 'anthropic_api_key'")
+                con.commit()
+                con.execute("DETACH DATABASE plain")
         finally:
             con.close()
     return done, problems

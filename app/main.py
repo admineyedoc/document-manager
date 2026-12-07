@@ -435,9 +435,10 @@ class SecurityAction(BaseModel):
     credential: Optional[dict] = None
 
 
-def _browser_only(request: Request):
+def _browser_only(request: Request,
+                  message: str = "Change sign-in security from the browser, signed in with your password."):
     if getattr(request.state, "via", None) != "session":
-        raise HTTPException(403, "Change sign-in security from the browser, signed in with your password.")
+        raise HTTPException(403, message)
 
 
 async def _confirm_password(request: Request, password: str):
@@ -935,7 +936,7 @@ def reprocess(doc_id: int, mode: str = Query("default", pattern="^(default|local
     if doc["status"] in ("queued", "processing"):
         raise HTTPException(409, "Already processing")
     if mode == "ai" and not ai.credentials_available():
-        raise HTTPException(400, "No Anthropic credentials found. Set ANTHROPIC_API_KEY or run `ant auth login`.")
+        raise HTTPException(400, ai.NO_KEY)
     db.update_document(doc_id, status="queued")
     processor.submit(doc_id, None if mode == "default" else mode)
     return {"ok": True}
@@ -1002,6 +1003,7 @@ def get_settings():
         "ai_models": [{"id": m, "label": label, "price": config.MODEL_PRICING.get(m)}
                       for m, label in config.AI_MODEL_CHOICES],
         "ai_credentials": ai.credentials_available(),
+        "ai_key": {"source": ai.key_source(), "masked": ai.masked_key()},
         "local_ocr": ocr.AVAILABLE,
         "ocr_engine": ocr.ENGINE_NAME,
         "doc_types": analyze.TYPE_LABELS,
@@ -1049,6 +1051,36 @@ def put_settings(body: Settings):
     if backup_values:
         backup.save(backup_values)
     return get_settings()
+
+
+class AIKey(BaseModel):
+    api_key: str = ""
+
+
+@app.post("/api/settings/ai-key")
+async def save_ai_key(body: AIKey, request: Request):
+    """Save the Anthropic API key in the (encrypted) database, after checking it works. The key never comes back
+    to the browser: Settings shows only its first and last characters."""
+    _browser_only(request, "Manage the API key from Settings in the browser.")
+    if ai.key_source() == "env":
+        raise HTTPException(409, "The key is set by ANTHROPIC_API_KEY in the compose file. Remove it there and "
+                                 "restart the container to manage the key here.")
+    key = "".join(body.api_key.split())
+    if not 20 <= len(key) <= 300:
+        raise HTTPException(400, "That doesn't look like an API key. Copy it from the Claude Console (sk-ant-…).")
+    if problem := await asyncio.to_thread(ai.check_key, key):
+        raise HTTPException(400, problem)
+    db.set_setting(ai.KEY_SETTING, key)
+    log.info("Anthropic API key saved in Settings.")
+    return {"source": ai.key_source(), "masked": ai.masked_key()}
+
+
+@app.post("/api/settings/ai-key/remove")
+def remove_ai_key(request: Request):
+    _browser_only(request, "Manage the API key from Settings in the browser.")
+    db.set_setting(ai.KEY_SETTING, "")
+    log.info("Anthropic API key removed from Settings.")
+    return {"source": ai.key_source(), "masked": ai.masked_key()}
 
 
 @app.post("/api/backup/run")

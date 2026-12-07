@@ -21,7 +21,7 @@ docker compose up -d --build      # http://127.0.0.1:8765
 ```
 - `./data` holds the library (database and filed documents) and `./inbox` is the scanner inbox.
   You can change both with `DM_LIBRARY=/path` and `DM_INBOX=/path`, for example to point the inbox at a network share your scanner saves to.
-- For the AI fallback, put `ANTHROPIC_API_KEY=...` in a `.env` file next to `docker-compose.yml`. The `.env` file is git-ignored.
+- For the AI fallback, add your Anthropic API key in the app: ⚙ Settings → AI assistance.
 - The image includes Tesseract with English and French. Build with `--build-arg OCR_LANG_PACKS="tesseract-ocr-eng tesseract-ocr-deu"`
   for other languages, and set `DM_OCR_LANGS` to match.
 - The container runs as UID 1000, so the `./data` and `./inbox` folders on the host must be writable by that user.
@@ -254,7 +254,14 @@ The **− / +** buttons above the results change the row size: **list** (one lin
 
 ## AI setup (optional)
 
-Set `ANTHROPIC_API_KEY` in the container's environment (`.env` next to `docker-compose.yml`, or the Synology compose file), then restart the container.
+Create an API key in the [Claude Console](https://platform.claude.com/settings/keys) and paste it into
+⚙ Settings → AI assistance → **Anthropic API key**. The app checks it with Anthropic (a free request) before saving,
+then keeps it in the encrypted database. Settings only ever shows its first and last characters, scripts with API
+tokens can't change it, and the decrypted export (`python -m app.export`) leaves it out. **Remove** deletes it.
+
+The compose files no longer have an `ANTHROPIC_API_KEY` line. If you add one yourself under `environment:`, it
+still works and takes priority over Settings, which then shows it as set in the compose file. Settings is the
+better place: a key in the compose file sits in plain text on the NAS, the Settings key doesn't.
 Default model: `claude-opus-5-5`. In ⚙ Settings you can choose **Sonnet 5.5** (about half the cost) or **Haiku 5.5**
 (roughly 40× cheaper than Opus, and fine for clear documents; Opus is best on poor scans and handwriting). Requests use server-side refusal fallbacks
 (`fallbacks: "default"`). Without credentials, documents that need help are flagged **Review** instead.

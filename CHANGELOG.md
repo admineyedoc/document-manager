@@ -9,6 +9,20 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-06
+
+### Added
+- **Add the Anthropic API key in Settings** (⚙ Settings → AI assistance → Anthropic API key), no compose file or
+  restart needed. The key is checked with Anthropic before it's saved, kept in the encrypted database, shown only as
+  `sk-ant-…abcd`, can't be changed with API tokens, and is left out of the decrypted export. `ANTHROPIC_API_KEY` in
+  the compose file still works and takes priority.
+
+### Changed
+- The `ANTHROPIC_API_KEY` line is gone from both compose files (`docker-compose.yml`, `synology/docker-compose.yml`):
+  add the key in Settings instead. **If your NAS compose file still has the line with a key in it, paste the key
+  into Settings, then delete the line**, so the key isn't kept in plain text. An empty `ANTHROPIC_API_KEY: ""` line
+  does no harm, but can go too.
+
 ## [2.5.0] - 2026-12-06
 
 ### Changed

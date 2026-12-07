@@ -957,6 +957,7 @@ async function openSettings() {
   form.ai_model.value = s.ai_model;
   $("#ai-model-note").textContent = "Applies to documents processed from now on. A typical one-page document costs roughly "
     + "2–5¢ on Opus, 1–2¢ on Sonnet and under 0.1¢ on Haiku.";
+  renderAIKey(s.ai_key);
   form.watch_enabled.checked = s.watch.enabled;
   form.watch_dir.value = s.watch.folder;
   const w = s.watch, li = w.last_import;
@@ -969,7 +970,7 @@ async function openSettings() {
   ].filter(Boolean).join(" · ");
   $("#settings-status").innerHTML = `
     <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `✓ Local OCR: ${esc(s.ocr_engine)}` : "⚠ No local OCR engine — scanned documents need AI"}</div>
-    <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic credentials found" : "⚠ No Anthropic credentials — set ANTHROPIC_API_KEY in the container, then restart it"}</div>
+    <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic API key set" : "⚠ No Anthropic API key — add one under AI assistance above"}</div>
     <div class="muted">Library: ${esc(s.data_dir)}</div>`;
   form.backup_enabled.checked = s.backup.enabled;
   form.backup_time.value = s.backup.time;
@@ -1010,6 +1011,53 @@ async function saveSettings(e) {
       backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ, list_fields,
     }),
   }).then(() => toast("Settings saved"), (err) => { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 8000 }); });
+}
+
+// ------------------------------------------------------------------ Anthropic API key
+function renderAIKey(k) {
+  const fromEnv = k.source === "env";
+  $("#ai-key-status").textContent = fromEnv ? `· ${k.masked}, set in the compose file (ANTHROPIC_API_KEY)`
+    : k.source === "settings" ? `· ✓ ${k.masked}` : k.source === "profile" ? "· using the server's `ant auth login` sign-in" : "· not set";
+  $("#ai-key-edit").hidden = fromEnv;
+  $("#ai-key-note").hidden = fromEnv;
+  $("#ai-key-remove").hidden = k.source !== "settings";
+  $("#ai-key-save").textContent = k.source === "settings" ? "Replace key" : "Save key";
+  $("#ai-key").value = "";
+  $("#ai-key-error").hidden = true;
+}
+
+async function saveAIKey() {
+  const err = $("#ai-key-error"), btn = $("#ai-key-save");
+  err.hidden = true;
+  if (!$("#ai-key").value.trim()) { err.textContent = "Paste your API key first."; err.hidden = false; return; }
+  btn.disabled = true;
+  btn.textContent = "Checking…";
+  try {
+    const k = await api("/api/settings/ai-key", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: $("#ai-key").value }) });
+    renderAIKey(k);
+    toast("API key checked and saved. AI assistance can be used now.");
+    openSettings();
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+    btn.textContent = "Save key";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function initAIKey() {
+  $("#ai-key-save").addEventListener("click", saveAIKey);
+  $("#ai-key").addEventListener("keydown", (e) => {  // Enter saves the key, not the whole Settings form
+    if (e.key === "Enter") { e.preventDefault(); saveAIKey(); }
+  });
+  $("#ai-key-remove").addEventListener("click", async () => {
+    if (!confirm("Remove the API key? AI assistance stops until you add one again.")) return;
+    renderAIKey(await api("/api/settings/ai-key/remove", { method: "POST" }));
+    toast("API key removed");
+    openSettings();
+  });
 }
 
 // ------------------------------------------------------------------ two-factor & API tokens
@@ -1349,6 +1397,7 @@ function init() {
   $("#sign-out").addEventListener("click", signOut);
   $("#change-password").addEventListener("click", openPasswordDialog);
   initSecurity();
+  initAIKey();
   $("#password-form").addEventListener("submit", changePassword);
   $("#password-cancel").addEventListener("click", () => $("#password-dialog").close());
   $("#backup-now").addEventListener("click", backupNow);

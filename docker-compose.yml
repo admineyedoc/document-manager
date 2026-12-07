@@ -13,6 +13,5 @@ services:
       - ${DM_LIBRARY:-./data}:/data            # database + filed documents
       - ${DM_INBOX:-./inbox}:/inbox            # scanner inbox (watch folder); "Import as-is" subfolder inside
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optional, for the AI fallback
       DM_AI_MODE: ${DM_AI_MODE:-auto}
       DM_OCR_LANGS: ${DM_OCR_LANGS:-eng+fra}
