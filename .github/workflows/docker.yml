@@ -45,6 +45,17 @@ jobs:
             exit 1
           fi
 
+      - name: Host networking (as in the compose files), on another port, with a passing health check
+        run: |
+          docker run -d --name dm-host --network host -e DM_PORT=8777 -e DM_HOST=127.0.0.1 document-manager:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8777/healthz && break; sleep 1; done
+          curl -sf http://127.0.0.1:8777/healthz
+          for i in $(seq 1 45); do [ "$(docker inspect -f '{{.State.Health.Status}}' dm-host)" = healthy ] && break; sleep 2; done
+          test "$(docker inspect -f '{{.State.Health.Status}}' dm-host)" = healthy
+          # A request through a reverse proxy on the same machine doesn't get the details
+          test "$(curl -s -H 'X-Real-IP: 203.0.113.9' http://127.0.0.1:8777/healthz)" = '{"ok":true}'
+          docker rm -f dm-host
+
       - name: First launch asks for a password, protected by the setup code in the log
         run: |
           B=http://127.0.0.1:8765; H='content-type: application/json'

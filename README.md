@@ -19,6 +19,9 @@ leaves the server unless the optional AI fallback is triggered.
 ```
 docker compose up -d --build      # http://127.0.0.1:8765
 ```
+- The container uses host networking (`network_mode: host`) and listens on `127.0.0.1:8765` only. To reach it from
+  other devices, set `DM_HOST=0.0.0.0` (see Sign-in below first); `DM_PORT` changes the port. On Docker Desktop
+  (Mac/Windows), turn on Settings → Resources → Network → **Enable host networking** first (Docker Desktop 4.34+).
 - `./data` holds the library (database and filed documents) and `./inbox` is the scanner inbox.
   You can change both with `DM_LIBRARY=/path` and `DM_INBOX=/path`, for example to point the inbox at a network share your scanner saves to.
 - For the AI fallback, add your Anthropic API key in the app: ⚙ Settings → AI assistance.
@@ -282,14 +285,14 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | Var | Default | |
 |---|---|---|
 | `DM_DATA_DIR` | `/data` | database, filed documents, thumbnails (all encrypted) |
-| `DM_HOST` | `0.0.0.0` | address inside the container |
+| `DM_HOST` | `0.0.0.0` | address the app listens on. With host networking that's the host's own: `127.0.0.1` keeps it to the host (and its reverse proxy) |
 | `DM_AUTH` | `on` | `off` disables sign-in entirely |
 | `DM_SETUP_LAN` | `on` | first-launch setup from the home network needs no setup code; `off` always asks for it |
 | `DM_PASSWORD` | *(none)* | optional: fixes the password in config instead of setting it on first launch. Changing it signs everyone out. Also unlocks the encrypted library at start |
 | `DM_RECOVERY_KEY` | *(none)* | only for command-line tools (`app.backup`, `app.export`): unlocks with the recovery key. Don't put it in the compose file |
 | `DM_USERNAME` | `admin` | username, used with `DM_PASSWORD` |
 | `DM_SECRET_KEY` | *(random, saved as `data/session.key`)* | signs session cookies; set it only to manage the key yourself |
-| `DM_PORT` | `8765` | |
+| `DM_PORT` | `8765` | port the app listens on (with host networking, directly on the host) |
 | `DM_WATCH_DIR` | `/inbox` | default scanner inbox |
 | `DM_OCR_ENGINE` | `tesseract` | `none` turns local OCR off |
 | `DM_OCR_LANGS` | `eng+fra` | Tesseract languages; the image includes English and French |

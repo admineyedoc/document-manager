@@ -593,8 +593,9 @@ def healthz(request: Request):
     """Open to anyone for container health checks, so it says only "ok". The version and state are shown to the
     container itself (docker exec, the image's HEALTHCHECK) and to a signed-in browser; Settings also shows them."""
     peer = request.client.host if request.client else ""
-    local = peer in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for") \
-        and not request.headers.get("cf-connecting-ip")
+    proxied = any(request.headers.get(h) for h in ("x-forwarded-for", "x-real-ip", "forwarded",
+                                                   "x-forwarded-proto", "x-forwarded-host", "cf-connecting-ip"))
+    local = peer in ("127.0.0.1", "::1") and not proxied
     if not local and not (auth.enabled() and auth.read_token(request.cookies.get(auth.COOKIE))):
         return {"ok": True}
     return {"ok": True, "version": config.VERSION, "commit": config.COMMIT, "phase": lifecycle.phase()}

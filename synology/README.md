@@ -23,6 +23,10 @@ to see whether your model has Container Manager.
    - the two volume paths, if yours differ
 4. Click **Next**, then **Done**. Container Manager downloads the image and starts it.
 
+The container uses **host networking** (`network_mode: host`): the app listens on the NAS's own port 8765, there's no
+`ports:` line, and it sees each device's real address (used for the sign-in rate limit and the home-network setup).
+If another app on the NAS already uses 8765, change `DM_PORT` in the compose file and use that port everywhere below.
+
 Open `http://<nas-ip>:8765` from any computer or phone **on your home network**. The first time, it asks you to
 create the admin account:
 1. **Choose a username and password** (at least 10 characters). On your home network, that's all it asks.
@@ -63,8 +67,8 @@ Without HTTPS, the password and session cookie cross your network unencrypted.
    - Destination: `HTTP`, `localhost`, port `8765`
 2. **Get a certificate.** In **Control Panel → Security → Certificate**, get a Let's Encrypt certificate for that hostname
    and assign it to the reverse-proxy entry.
-3. **Close the plain-HTTP port (optional).** Once HTTPS works, change the compose `ports:` line to `"127.0.0.1:8765:8765"`.
-   The app is then only reachable through the proxy.
+3. **Close the plain-HTTP port (optional).** Once HTTPS works, add `DM_HOST: "127.0.0.1"` under `environment:` and
+   rebuild the project. The app is then only reachable through the proxy.
 
 Don't port-forward this to the internet. For access away from home, use Tailscale (next section).
 
@@ -82,9 +86,8 @@ encrypted network between your own devices. It's free for personal use and needs
 Notes:
 - **The address works at home too,** as long as Tailscale is on, so one bookmark covers both.
 - **Plain `http://` is fine here:** Tailscale encrypts the connection end to end, password included.
-- **Keep port 8765 published on the network:** the compose `ports:` line must stay `"8765:8765"`. If you changed it to
-  `"127.0.0.1:8765:8765"` (step 3 of HTTPS), Tailscale can't reach the app. Change it back, or reach the app at home
-  through the reverse proxy and on Tailscale through `:8765`.
+- **Keep port 8765 open on the network:** if you set `DM_HOST: "127.0.0.1"` (step 3 of HTTPS), Tailscale can't reach
+  the app. Remove that line, or reach the app at home through the reverse proxy and on Tailscale through `:8765`.
 - **Turn off key expiry for the NAS:** in the Tailscale admin console, choose the NAS → **Disable key expiry**. Otherwise it
   drops off your network every few months until you sign in again.
 

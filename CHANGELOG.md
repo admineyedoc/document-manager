@@ -9,6 +9,19 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-07
+
+### Changed
+- **Host networking.** Both compose files now use `network_mode: host` instead of publishing a port. The app listens
+  on the NAS's own port 8765 (`DM_PORT` changes it) and sees each device's real address, so the sign-in rate limit
+  and the home-network setup check work per device. **Updating on Synology:** paste the new
+  `synology/docker-compose.yml` (or replace the `ports:` lines with `network_mode: host`) and rebuild the project.
+  To keep the app reachable only through the DSM reverse proxy, set `DM_HOST: "127.0.0.1"` instead of the old
+  `127.0.0.1:8765:8765` port mapping. The local `docker-compose.yml` keeps the app on `127.0.0.1` by default.
+- The container health check follows `DM_PORT`.
+- `/healthz` treats any proxy header as "not local", since with host networking DSM's reverse proxy also connects
+  from the loopback address.
+
 ## [2.6.0] - 2026-12-06
 
 ### Added

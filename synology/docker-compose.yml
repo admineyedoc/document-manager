@@ -13,12 +13,12 @@ services:
     container_name: document-manager
     restart: unless-stopped
     user: "1026:100"                         # <- your NAS user's uid:gid
-    ports:
-      - "8765:8765"                          # http://<nas-ip>:8765 (use the DSM reverse proxy for HTTPS)
+    network_mode: host                       # http://<nas-ip>:8765 (DSM reverse proxy for HTTPS); no "ports:"
     volumes:
       - /volume1/docker/document-manager/data:/data
       - /volume1/Scans:/inbox                # scanner inbox; "Import as-is" subfolder is created inside
     environment:
+      DM_PORT: "8765"                        # change if another app on the NAS already uses 8765
       DM_AI_MODE: auto                       # off | auto | always
       DM_AI_MODEL: claude-opus-5-5           # or claude-sonnet-5-5 / claude-haiku-5-5 (cheapest); Settings can override
       DM_OCR_LANGS: eng+fra

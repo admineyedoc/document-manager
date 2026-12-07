@@ -1,17 +1,18 @@
 # docker compose up -d   ->   http://127.0.0.1:8765
+# Host networking: the app listens directly on the host. On Docker Desktop (Mac/Windows), turn on
+# Settings → Resources → Network → "Enable host networking" (Docker Desktop 4.34+).
 services:
   document-manager:
     build: .
     image: document-manager:latest
     container_name: document-manager
     restart: unless-stopped
-    ports:
-      # Published on localhost only. First visit: create the admin account with the setup code from
-      # `docker compose logs`. See README before exposing it on a network.
-      - "127.0.0.1:${DM_PORT:-8765}:8765"
+    network_mode: host                         # no "ports:" with host networking; DM_HOST/DM_PORT decide
     volumes:
       - ${DM_LIBRARY:-./data}:/data            # database + filed documents
       - ${DM_INBOX:-./inbox}:/inbox            # scanner inbox (watch folder); "Import as-is" subfolder inside
     environment:
+      DM_HOST: ${DM_HOST:-127.0.0.1}           # this computer only; 0.0.0.0 to open it to your network (see README)
+      DM_PORT: ${DM_PORT:-8765}
       DM_AI_MODE: ${DM_AI_MODE:-auto}
       DM_OCR_LANGS: ${DM_OCR_LANGS:-eng+fra}
