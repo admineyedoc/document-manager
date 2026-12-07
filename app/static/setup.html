@@ -21,7 +21,7 @@
       <h1>Create the admin account</h1>
       <p class="lead">This is the first launch. Choose the username and password you'll sign in with.</p>
       <div class="error" id="error" role="alert" hidden></div>
-      <label>Setup code
+      <label id="code-row">Setup code
         <input type="text" name="code" id="code" class="code" autocomplete="one-time-code" autocapitalize="characters"
                autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required>
         <span class="field-note">Shown in the container log (Synology: Container Manager → Container → document-manager → Log),
@@ -59,10 +59,13 @@
     const $ = (id) => document.getElementById(id);
     const err = $("error"), btn = $("submit");
     $("code").focus();
-    let needRecovery = false;
+    let needRecovery = false, needCode = true;
     fetch("/api/auth/state").then((r) => r.json()).then((s) => {
       needRecovery = s.recovery_key_required;
       $("recovery-row").hidden = !needRecovery;
+      needCode = s.setup_code_required !== false;
+      $("code-row").hidden = !needCode;  // on the home network, no setup code is needed
+      if (!needCode) $(needRecovery ? "recovery" : "password").focus();
     }).catch(() => {});
 
     for (const t of document.querySelectorAll(".toggle")) {
@@ -90,7 +93,7 @@
       e.preventDefault();
       err.hidden = true;
       const code = $("code").value.trim(), username = $("username").value.trim(), password = $("password").value;
-      if (!code) return fail("Enter the setup code from the container log.", $("code"));
+      if (needCode && !code) return fail("Enter the setup code from the container log.", $("code"));
       const recovery_key = $("recovery").value.trim();
       if (needRecovery && !recovery_key) return fail("Enter your recovery key.", $("recovery"));
       if (!username) return fail("Choose a username.", $("username"));

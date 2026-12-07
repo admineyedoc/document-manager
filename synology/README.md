@@ -24,10 +24,11 @@ to see whether your model has Container Manager.
    - `ANTHROPIC_API_KEY`: optional; leave it empty for local-only processing
 4. Click **Next**, then **Done**. Container Manager downloads the image and starts it.
 
-Open `http://<nas-ip>:8765`. The first time, it asks you to create the admin account:
-1. **Find the setup code** in **Container Manager → Container → document-manager → Log**. It looks like
-   `Setup code: ABCD-EFGH-JKMN`. Only someone who can see the log can create the account.
-2. **Enter the code,** then choose a username and password (at least 10 characters).
+Open `http://<nas-ip>:8765` from any computer or phone **on your home network**. The first time, it asks you to
+create the admin account:
+1. **Choose a username and password** (at least 10 characters). On your home network, that's all it asks.
+2. **Setting it up from outside your home** (e.g. through Cloudflare)? Then it also asks for a **setup code**: find it
+   in **Container Manager → Container → document-manager → Log**. It looks like `Setup code: ABCD-EFGH-JKMN`.
 
 You're signed in. Change the password later in ⚙ Settings → Sign-in.
 

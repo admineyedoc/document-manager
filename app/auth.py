@@ -190,14 +190,28 @@ def recovery_key_required() -> bool:
     return vault.exists() or vault.library_looks_encrypted()
 
 
-def complete_setup(code: str, username: str, password: str, recovery_key: str = ""):
+def setup_code_needed(request) -> bool:
+    """Whether this visitor must enter the setup code. Not from the home network: a browser on a private address,
+    connecting directly or through the NAS's own reverse proxy, may create the account without it. Anything that came
+    through Cloudflare, or from a public address, still needs it (Cloudflare sets CF-Connecting-IP itself)."""
+    if not config.SETUP_ON_LAN or request.headers.get("cf-connecting-ip") or request.headers.get("cf-ray"):
+        return True
+    try:
+        ip = ipaddress.ip_address(client_ip(request))
+    except ValueError:
+        return True
+    return not (ip.is_private or ip.is_loopback) or ip.is_link_local
+
+
+def complete_setup(code: str, username: str, password: str, recovery_key: str = "", code_required: bool = True):
     """Set the first password (and, for an encrypted library, re-key it with the recovery key). Raises
     PermissionError for a wrong code or recovery key, ValueError for other problems."""
     with _lock:
         if current():
             raise ValueError("A password has already been set. Sign in instead.")
         expected = setup_code()
-        if not expected or not hmac.compare_digest(_normalize_code(code).encode(), _normalize_code(expected).encode()):
+        if code_required and (not expected or not hmac.compare_digest(_normalize_code(code).encode(),
+                                                                      _normalize_code(expected).encode())):
             raise PermissionError("That setup code isn't right. Copy it from the container log.")
         if problem := username_problem(username) or password_problem(password, username):
             raise ValueError(problem)
@@ -255,7 +269,9 @@ def startup():
 def announce_setup_code(code: str, out=None):
     bar = "=" * 64
     lines = [bar, "  No admin password is set yet.",
-             "  Open Document Manager in your browser and enter this setup code:",
+             "  Open Document Manager in your browser to create the admin account.",
+             "  From a computer or phone on your home network, no code is needed.",
+             "  From anywhere else (e.g. through Cloudflare), enter this setup code:",
              "", f"      Setup code: {code}", "",
              "  The code only works until a password is set.", bar]
     if out:

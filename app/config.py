@@ -21,6 +21,9 @@ PORT = int(os.environ.get("DM_PORT", "8765"))
 # Sign-in (see app/auth.py). Normally the admin password is set on first launch, using the setup code printed
 # in the log. DM_PASSWORD optionally fixes the password in config instead; DM_AUTH=off disables sign-in.
 AUTH_MODE = os.environ.get("DM_AUTH", "on").strip().lower()
+# First-launch setup from a browser on the home network needs no setup code (the code still protects setup from
+# the internet, e.g. through Cloudflare). DM_SETUP_LAN=off always asks for the code.
+SETUP_ON_LAN = os.environ.get("DM_SETUP_LAN", "on").strip().lower() not in ("off", "0", "false", "no")
 AUTH_USERNAME = os.environ.get("DM_USERNAME", "admin")
 AUTH_PASSWORD = os.environ.get("DM_PASSWORD") or None
 

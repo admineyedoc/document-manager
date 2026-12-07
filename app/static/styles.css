@@ -462,7 +462,7 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
                border-bottom: 1px solid var(--line); font-size: 13px; }
 .sec-list li:last-child { border-bottom: 0; }
 .security-dialog .qr { display: flex; justify-content: center; margin: 8px 0; }
-.security-dialog .qr svg { width: 180px; height: 180px; background: #fff; border-radius: 6px; }
+.security-dialog .qr svg { width: 220px; height: 220px; background: #fff; border-radius: 6px; shape-rendering: crispEdges; }
 .security-dialog pre.codes { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
   font-size: 13px; columns: 2; white-space: pre; user-select: all; }
 #token-value { columns: 1 !important; white-space: pre-wrap !important; word-break: break-all; }

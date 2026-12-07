@@ -106,10 +106,12 @@ def _totp_match(secret_b32: str, code: str, after_counter: int) -> int | None:
 def begin_totp(username: str) -> dict:
     secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
     _pending["totp"] = (secret, _now() + 900)
-    label = quote(f"{ISSUER}:{username}")
+    label = quote(f"{ISSUER}:{username}", safe=":@")  # "Issuer:account", the form authenticator apps expect
     uri = f"otpauth://totp/{label}?secret={secret}&issuer={quote(ISSUER)}&algorithm=SHA1&digits=6&period=30"
     import segno
-    svg = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
+    # omitsize: a viewBox instead of a fixed width/height, so the page can scale it without cropping the edges.
+    # border=4: the standard quiet zone, which scanners need to find the code.
+    svg = segno.make(uri, error="m").svg_inline(scale=1, border=4, dark="#000", light="#fff", omitsize=True)
     return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr_svg": svg}
 
 

@@ -333,10 +333,12 @@ def recovery_key_page():
 
 
 @app.get("/api/auth/state")
-def auth_state():
-    """For the sign-in and setup pages: is the library locked, and does setup need the recovery key?"""
+def auth_state(request: Request):
+    """For the sign-in and setup pages: is the library locked, does setup need the code or the recovery key?"""
+    setting_up = auth.enabled() and auth.current() is None
     return {"locked": auth.enabled() and not vault.unlocked(), "encrypted": vault.exists(),
-            "recovery_key_required": auth.enabled() and auth.current() is None and auth.recovery_key_required(),
+            "recovery_key_required": setting_up and auth.recovery_key_required(),
+            "setup_code_required": setting_up and auth.setup_code_needed(request),
             "phase": lifecycle.phase()}
 
 
@@ -361,7 +363,7 @@ async def setup(body: Setup, request: Request):
     ip = _rate_limit(request)
     try:
         await asyncio.to_thread(auth.complete_setup, body.code, body.username.strip(), body.password,
-                                body.recovery_key)
+                                body.recovery_key, auth.setup_code_needed(request))
     except PermissionError as e:
         await auth.record_failure(ip)
         log.warning("Wrong setup code or recovery key from %s", ip)

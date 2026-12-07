@@ -9,6 +9,17 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-06
+
+### Changed
+- **First-launch setup from your home network needs no setup code.** Open the app from any computer or phone on
+  the same network as the NAS and just choose a username and password. Setup from outside (e.g. through
+  Cloudflare) still needs the code from the container log. `DM_SETUP_LAN=off` always asks for it.
+
+### Fixed
+- **The authenticator QR code wouldn't scan.** The page cropped its right and bottom edges, including one of the
+  corner markers scanners need. It's now scaled to fit, with the standard white margin around it.
+
 ## [2.4.1] - 2026-12-06
 
 ### Security

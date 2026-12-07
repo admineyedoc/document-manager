@@ -53,10 +53,14 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' $B/setup)" = 200
           CODE=$(docker logs dm 2>&1 | grep -o 'Setup code: [A-Z0-9-]*' | tail -1 | awk '{print $3}')
           test -n "$CODE"
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" \
+          # From the internet (through Cloudflare) the code is required; from the home network it isn't
+          CF='CF-Connecting-IP: 8.8.8.8'
+          curl -s -H "$CF" $B/api/auth/state | grep -q '"setup_code_required":true'
+          curl -s $B/api/auth/state | grep -q '"setup_code_required":false'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H "$CF" \
             -d '{"code":"AAAA-AAAA-AAAA","username":"admin","password":"ci-setup-pass"}' $B/api/setup)" = 401
           SETUP=$(printf '{"code":"%s","username":"admin","password":"ci-setup-pass"}' "$CODE")
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d "$SETUP" $B/api/setup)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H "$CF" -d "$SETUP" $B/api/setup)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -d "$SETUP" $B/api/setup)" = 409
           test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:ci-setup-pass $B/api/settings)" = 200
           docker exec dm python -m app.auth status | grep -q "Password set"

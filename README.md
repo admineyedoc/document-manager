@@ -28,9 +28,12 @@ docker compose up -d --build      # http://127.0.0.1:8765
 
 ### Sign-in
 
-On first launch the app asks you to create the admin account. To make sure only you can do that, the setup page
-asks for a **setup code** that is printed in the container log (`docker compose logs document-manager`, or
-`docker compose exec document-manager python -m app.auth status`). The password is stored only as a salted scrypt hash in
+On first launch the app asks you to create the admin account. From a browser on your **home network** (a private
+address, directly or through the NAS's own reverse proxy), you just choose a username and password. From anywhere
+else, such as through Cloudflare, the setup page also asks for a **setup code** that is printed in the container log
+(`docker compose logs document-manager`, or `docker compose exec document-manager python -m app.auth status`), so
+only someone with access to the server can create the account. If you forward the app's port straight to the
+internet (not recommended), set `DM_SETUP_LAN=off` so the code is always required. The password is stored only as a salted scrypt hash in
 `auth.json` in the library folder; change it in ⚙ Settings → Sign-in.
 
 - **Forgot the password:** `docker compose exec document-manager python -m app.auth reset` clears it, signs everyone out and
@@ -274,6 +277,7 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | `DM_DATA_DIR` | `/data` | database, filed documents, thumbnails (all encrypted) |
 | `DM_HOST` | `0.0.0.0` | address inside the container |
 | `DM_AUTH` | `on` | `off` disables sign-in entirely |
+| `DM_SETUP_LAN` | `on` | first-launch setup from the home network needs no setup code; `off` always asks for it |
 | `DM_PASSWORD` | *(none)* | optional: fixes the password in config instead of setting it on first launch. Changing it signs everyone out. Also unlocks the encrypted library at start |
 | `DM_RECOVERY_KEY` | *(none)* | only for command-line tools (`app.backup`, `app.export`): unlocks with the recovery key. Don't put it in the compose file |
 | `DM_USERNAME` | `admin` | username, used with `DM_PASSWORD` |
