@@ -113,6 +113,17 @@ def _extract_pdf(data: bytes) -> Extraction:
     )
 
 
+def render_page(data: bytes, index: int, width: int) -> bytes | None:
+    """One PDF page as a JPEG, `width` pixels wide; None if there is no such page. For previews on phones,
+    whose browsers can't show a PDF inside the page."""
+    with open_pdf(data) as doc:
+        if not 0 <= index < doc.page_count:
+            return None
+        page = doc[index]
+        zoom = min(width / max(page.rect.width, 1), 4.0)
+        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpeg", jpg_quality=85)
+
+
 def make_thumbnail(path: Path, out: Path, width=360):
     data = vault.read_bytes(path)
     if is_pdf(data):

@@ -8,6 +8,7 @@ import re
 import mimetypes
 import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -857,6 +858,28 @@ def get_file(doc_id: int, download: bool = False):
     return Response(vault.read_bytes(path), media_type=media, headers={
         "Content-Disposition": f"{disposition}; filename*=utf-8''{quote(name)}",
         "Cache-Control": "private, no-store"})
+
+
+@lru_cache(maxsize=4)
+def _file_bytes(path: str, version: str) -> bytes:
+    """Decrypted file of a document being previewed page by page (version: its updated_at, so edits miss)."""
+    return vault.read_bytes(Path(path))
+
+
+@app.get("/api/documents/{doc_id}/page/{index}")
+def get_page(doc_id: int, index: int, w: int = Query(1000, ge=200, le=2400)):
+    """A PDF page as an image: the preview on phones, whose browsers block or can't scroll a PDF in a frame."""
+    doc = _doc_or_404(doc_id)
+    path = processor.abs_path(doc)
+    if not path.exists():
+        raise HTTPException(404, "File missing on disk")
+    data = _file_bytes(str(path), doc["updated_at"])
+    if not extract.is_pdf(data):
+        raise HTTPException(415, "Not a PDF")
+    jpeg = extract.render_page(data, index, w)
+    if jpeg is None:
+        raise HTTPException(404, "No such page")
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
 @app.get("/api/documents/{doc_id}/thumb")

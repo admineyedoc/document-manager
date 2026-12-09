@@ -9,6 +9,14 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-09
+
+### Fixed
+- **PDF previews on phones.** Android Chrome blocked the preview ("This content is blocked") and iPhones showed
+  only the first page, because phone browsers can't show a PDF inside a page. On phones and tablets the preview
+  now shows every page as an image, drawn on the NAS at the screen's resolution and loaded as you scroll.
+  Computers keep the browser's PDF viewer. Open and Download still give the original file.
+
 ## [2.7.1] - 2026-12-09
 
 ### Fixed

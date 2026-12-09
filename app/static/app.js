@@ -128,6 +128,9 @@ function params(extra = {}) {
   return p;
 }
 
+// Browsers that can't show a PDF inside the page: no built-in viewer, or a phone/tablet (touch screens).
+const inlinePdfUnsupported = () => navigator.pdfViewerEnabled === false || matchMedia("(pointer: coarse)").matches;
+
 let searchSeq = 0, searchAbort = null;
 async function search(append = false) {
   const seq = ++searchSeq;
@@ -830,8 +833,17 @@ async function openDoc(id, silent = false) {
   if (pv.dataset.key !== fileKey) {
     pv.dataset.key = fileKey;
     const url = `/api/documents/${d.id}/file`;
-    pv.innerHTML = d.ext === ".pdf" ? `<iframe src="${url}#view=FitH" title="Preview"></iframe>`
-      : `<img src="${url}" alt="Document preview">`;
+    if (d.ext === ".pdf" && inlinePdfUnsupported()) {
+      // Phones block a PDF inside the page (Android Chrome) or show only its first page (iPhone): show the
+      // pages as images instead, drawn on the server at this screen's resolution.
+      const w = Math.min(2400, Math.max(200, Math.ceil((pv.clientWidth || innerWidth) * (window.devicePixelRatio || 1) / 200) * 200));
+      const v = encodeURIComponent(d.updated_at);
+      pv.innerHTML = `<div class="pages">${Array.from({ length: d.pages || 1 }, (_, i) =>
+        `<img src="/api/documents/${d.id}/page/${i}?w=${w}&v=${v}" alt="Page ${i + 1}" loading="${i < 2 ? "eager" : "lazy"}">`).join("")}</div>`;
+    } else {
+      pv.innerHTML = d.ext === ".pdf" ? `<iframe src="${url}#view=FitH" title="Preview"></iframe>`
+        : `<img src="${url}" alt="Document preview">`;
+    }
   }
   $("#d-download").href = `/api/documents/${d.id}/file?download=true`;
   $("#d-open").href = `/api/documents/${d.id}/file`;
