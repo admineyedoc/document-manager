@@ -1782,7 +1782,12 @@ function init() {
   $("#list").addEventListener("click", (e) => {
     const card = e.target.closest(".doc");
     if (!card) return;
-    if (state.selecting) { e.preventDefault(); return pick(+card.dataset.id, e.shiftKey); }
+    if (state.selecting) {
+      // Not on the checkbox itself: cancelling its click makes the browser undo the tick after pick() set it,
+      // so a picked document looked unpicked (and ticking it again unpicked it).
+      if (!e.target.closest(".sel")) e.preventDefault();
+      return pick(+card.dataset.id, e.shiftKey);
+    }
     if (e.target.closest(".doc-actions a")) return;  // open file: the link opens a new tab, keep the list as is
     if (e.target.closest("[data-delete]")) {
       deleteDoc(state.items.find((d) => d.id === +card.dataset.id));

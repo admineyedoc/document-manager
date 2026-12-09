@@ -9,6 +9,13 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.13.1] - 2026-12-09
+
+### Fixed
+- **Select: ticking a document's checkbox now shows the tick.** Clicking the checkbox itself picked the document but
+  the tick vanished, so ticking it again un-picked it, and *Move to folder* (and the other selection actions) then
+  left those documents out. Clicking elsewhere on the card already worked.
+
 ## [2.13.0] - 2026-12-09
 
 ### Changed
