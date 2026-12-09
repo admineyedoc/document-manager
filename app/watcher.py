@@ -96,6 +96,11 @@ def status() -> dict:
 
 # ----------------------------------------------------------------------------- where folders may be
 
+def rename_status(old: str, new: str):
+    if old in _folder_status:
+        _folder_status[new] = _folder_status.pop(old)
+
+
 def browse_roots() -> list[Path]:
     """Folders Settings can browse: the NAS volume mounted at /nas (and /shares, where watch folders used to be
     mounted one by one)."""

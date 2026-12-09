@@ -9,6 +9,16 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-09
+
+### Added
+- **Make your own folders.** **+ New folder** in the sidebar makes a folder in the app, without a NAS share. Each
+  folder's **⋯** menu renames or deletes it (its documents stay in All documents). A watch folder with the same name
+  fills it with what's saved to its share.
+- **Drag and drop** on a computer: drag documents from the list onto a folder in the sidebar to move them, onto
+  **+ New folder**, or onto **Trash** (with **Undo**). In select mode, all the ticked documents go together.
+- Files added while a folder is open go into that folder. **Move to folder** also offers **New folder…**.
+
 ## [2.11.0] - 2026-12-09
 
 ### Added

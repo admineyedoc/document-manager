@@ -214,7 +214,7 @@ function docCard(d) {
     show("pages") && d.pages ? `<span>${d.pages} page${d.pages > 1 ? "s" : ""}</span>` : "",
   ].join("");
   const picked = state.selected.has(d.id);
-  return `<article class="doc${picked ? " selected" : ""}" data-id="${d.id}">
+  return `<article class="doc${picked ? " selected" : ""}" data-id="${d.id}"${CAN_DRAG && !d.deleted_at ? ' draggable="true"' : ""}>
     <input type="checkbox" class="sel" tabindex="-1" aria-label="Select: ${title}"${picked ? " checked" : ""}>
     ${thumb}
     <div class="doc-main">
@@ -285,9 +285,14 @@ async function loadFacets() {
   sel.innerHTML = `<option value="">Any sender</option>` + f.correspondents.map((c) =>
     `<option value="${esc(c.value)}" ${state.correspondent === c.value ? "selected" : ""}>${esc(c.value)} (${c.count})</option>`).join("");
   $("#corr-list").innerHTML = f.correspondents.map((c) => `<option value="${esc(c.value)}">`).join("");
-  $("#f-folders").innerHTML = (f.folders || []).map((x) =>
-    `<button class="filter-link ${state.folder === x.value ? "active" : ""}" data-folder="${esc(x.value)}">
-      <span>${esc(x.value)}</span><span class="count">${x.count || ""}</span></button>`).join("");
+  state.folderInfo = Object.fromEntries((f.folders || []).map((x) => [x.value, x]));
+  $("#f-folders").innerHTML = (f.folders || []).map((x) => `<div class="folder-row">
+      <button class="filter-link ${state.folder === x.value ? "active" : ""}" data-folder="${esc(x.value)}"
+        ${x.watched ? 'title="Watched folder: what\'s saved to its NAS folder is listed here"' : ""}>
+        <span>${esc(x.value)}</span><span class="count">${x.count || ""}</span></button>
+      <button type="button" class="folder-more" data-folder-menu="${esc(x.value)}" aria-haspopup="menu" aria-expanded="false"
+        aria-label="Options for the folder ${esc(x.value)}" title="Rename or delete">⋯</button></div>`).join("")
+    + `<button class="filter-link new-folder" data-new-folder>+ New folder</button>`;
   $$("[data-quick]").forEach((b) => b.classList.toggle("active",
     b.dataset.quick === "all" ? !state.folder && !state.review && !state.trash : !!state[b.dataset.quick]));
 }
@@ -331,6 +336,7 @@ async function uploadFiles(files, mode = "analyze") {
   files = [...files].filter((f) => ALLOWED.test(f.name) && !f.name.startsWith("."));
   if (!files.length) { toast("No PDF or image files found", { error: true }); return; }
   const asis = mode === "asis";
+  const folder = !state.trash && state.folder;  // viewing a folder: what's added goes into it
   const verb = asis ? "Importing" : "Uploading";
   const t = toast(`${verb} ${files.length} file${files.length > 1 ? "s" : ""}…`, { spin: true, ttl: 0 });
   const results = [];
@@ -338,7 +344,7 @@ async function uploadFiles(files, mode = "analyze") {
     for (let i = 0; i < files.length; i += BATCH) {
       const fd = new FormData();
       files.slice(i, i + BATCH).forEach((f) => fd.append("files", f));
-      const r = await api(`/api/upload?mode=${asis ? "asis" : "analyze"}`, { method: "POST", body: fd });
+      const r = await api(`/api/upload?mode=${asis ? "asis" : "analyze"}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST", body: fd });
       results.push(...r.results);
       if (files.length > BATCH) t.lastChild.textContent = `${verb} ${Math.min(i + BATCH, files.length)} / ${files.length}…`;
       if (i === 0) refresh();  // show the first ones right away
@@ -350,8 +356,9 @@ async function uploadFiles(files, mode = "analyze") {
   const added = results.filter((x) => x.id && !x.duplicate).length;
   const dups = results.filter((x) => x.duplicate);
   const errs = results.filter((x) => x.error);
-  if (added) toast(asis ? `Imported ${added} document${added > 1 ? "s" : ""} as-is. Indexing text for search…`
-    : `Added ${added} document${added > 1 ? "s" : ""}. Reading them now…`);
+  const where = folder ? ` to “${esc(folder)}”` : "";
+  if (added) toast(asis ? `Imported ${added} document${added > 1 ? "s" : ""} as-is${where}. Indexing text for search…`
+    : `Added ${added} document${added > 1 ? "s" : ""}${where}. Reading them now…`);
   if (dups.length > 3) toast(`${dups.length} files were already in the library`);
   else dups.forEach((d) => toast(`Already in library: ${esc(d.file)}`));
   errs.slice(0, 5).forEach((e) => toast(`${esc(e.file)}: ${esc(e.error)}`, { error: true, ttl: 8000 }));
@@ -1351,7 +1358,6 @@ function renderBulkBar() {
   more.textContent = `Select all ${state.total.toLocaleString()}`;
   $$("[data-lib]").forEach((b) => { b.hidden = state.trash; b.disabled = !n; });
   $$("[data-trash]").forEach((b) => { b.hidden = !state.trash; b.disabled = !n; });
-  $$("[data-needs-folders]").forEach((b) => { b.hidden = b.hidden || !state.folders?.length; });
 }
 
 async function selectAllMatching() {
@@ -1416,6 +1422,7 @@ async function bulkAction(action) {
     const opts = state.folders.filter((f) => f !== state.folder);
     value = await askBulk(`Move ${docs} to a folder`,
       `<label>Folder <select>${opts.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("")}
+        <option value="+new">New folder…</option>
         <option value="-">No folder (All documents only)</option></select></label>`,  // "-": askBulk treats "" as not entered
       "Changes where they're listed in the sidebar. Their files stay where they are in the library.", field, "Move");
   } else if (action === "reprocess") {
@@ -1431,28 +1438,152 @@ async function bulkAction(action) {
     value = "";
   } else value = "";
   if (value === null) return;
+  if (action === "set_folder" && value === "+new") return newFolder(ids);
   const bar = $("#bulk-bar");
   bar.setAttribute("aria-busy", "true");
   $$("#bulk-bar button").forEach((b) => (b.disabled = true));
+  await runBulk(ids, action, action === "set_folder" && value === "-" ? "" : value);
+  bar.removeAttribute("aria-busy");
+  $$("#bulk-bar button").forEach((b) => (b.disabled = false));
+  renderBulkBar();
+}
+
+// One action on many documents (the selection bar, or documents dragged onto the sidebar), then a summary.
+async function runBulk(ids, action, value = "", { undo = false } = {}) {
   try {
-    const sent = action === "set_folder" && value === "-" ? "" : value;
     const r = await api("/api/documents/bulk", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action, value: sent }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action, value }),
     });
-    const verb = { add_tags: "Tagged", remove_tags: "Updated", set_type: "Updated", set_correspondent: "Updated", set_folder: "Moved",
+    const verb = { add_tags: "Tagged", remove_tags: "Updated", set_type: "Updated", set_correspondent: "Updated",
+      set_folder: value ? "Moved to “" + esc(value) + "”:" : "Taken out of their folder:",
       reprocess: "Re-analyzing", trash: "Moved to the trash:", restore: "Restored", delete_forever: "Deleted forever:" }[action];
     let msg = `${verb} ${r.done.toLocaleString()} document${r.done === 1 ? "" : "s"}`;
     if (r.skipped.length) {
       const why = [...new Set(r.skipped.map((x) => x.reason))].slice(0, 2).join("; ");
       msg += ` · ${r.skipped.length} skipped (${esc(why)})`;
     }
-    toast(msg, { error: !r.done && r.skipped.length > 0, ttl: r.skipped.length ? 8000 : 4000 });
+    const undone = ids.filter((id) => !r.skipped.some((x) => x.id === id));
+    if (undo && r.done) msg += ` <button type="button" class="toast-btn" data-undo-ids="${undone.join(",")}">Undo</button>`;
+    toast(msg, { error: !r.done && r.skipped.length > 0, ttl: r.skipped.length || undo ? 8000 : 4000 });
     state.selected.clear();
     await refresh();
+    return r;
   } catch (e) { toast(esc(e.message), { error: true }); }
-  bar.removeAttribute("aria-busy");
-  $$("#bulk-bar button").forEach((b) => (b.disabled = false));
-  renderBulkBar();
+}
+
+// ------------------------------------------------------------------ sidebar folders: new, rename, delete
+async function newFolder(moveIds = null) {
+  const read = () => $("#bulk-fields input").value.trim();
+  const name = await askBulk("New folder", `<label>Name <input maxlength="40" autocomplete="off" placeholder="e.g. Taxes 2026"></label>`,
+    moveIds ? `The ${moveIds.length === 1 ? "document" : `${moveIds.length} documents`} you dragged will be moved into it.`
+      : "A folder in the sidebar. Drag documents onto it, or use Select → Move to folder. To fill it from a NAS share "
+        + "automatically, add a watch folder with the same name in Settings.", read, "Create");
+  if (!name) return;
+  try {
+    const r = await api("/api/doc-folders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    if (moveIds) await runBulk(moveIds, "set_folder", r.name);
+    else { toast(`Folder “${esc(r.name)}” created`); await loadFacets(); }
+  } catch (e) { toast(esc(e.message), { error: true }); }
+}
+
+function openFolderMenu(btn) {
+  const menu = $("#folder-menu"), open = !menu.hidden && menu.dataset.name === btn.dataset.folderMenu;
+  closeFolderMenu();
+  if (open) return;
+  const info = state.folderInfo?.[btn.dataset.folderMenu] || {};
+  menu.dataset.name = btn.dataset.folderMenu;
+  menu.querySelector('[data-fm="delete"] span').textContent = info.watched
+    ? "Watched: stop watching it in Settings first" : "Its documents stay in All documents";
+  menu.querySelector('[data-fm="delete"]').disabled = !!info.watched;
+  const r = btn.getBoundingClientRect();
+  menu.hidden = false;
+  menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${r.bottom + menu.offsetHeight + 8 > innerHeight ? r.top - menu.offsetHeight - 4 : r.bottom + 4}px`;
+  btn.setAttribute("aria-expanded", "true");
+  menu.querySelector("button:not(:disabled)")?.focus();
+}
+
+function closeFolderMenu() {
+  $("#folder-menu").hidden = true;
+  $$("[data-folder-menu][aria-expanded=true]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+}
+
+async function folderMenuAction(what, name) {
+  closeFolderMenu();
+  const info = state.folderInfo?.[name] || {};
+  const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    if (what === "rename") {
+      const new_name = await askBulk(`Rename “${name}”`, `<label>Name <input maxlength="40" autocomplete="off" value="${esc(name)}"></label>`,
+        info.watched ? "It's a watched folder: its name in Settings changes too." : "", () => $("#bulk-fields input").value.trim(), "Rename");
+      if (!new_name || new_name === name) return;
+      const r = await post("/api/doc-folders/rename", { name, new_name });
+      if (state.folder === name) state.folder = r.name;
+      toast(`Renamed to “${esc(r.name)}”`);
+    } else if (what === "delete") {
+      const n = info.count || 0;
+      if (!confirm(`Delete the folder “${name}”?` + (n ? ` Its ${n} document${n === 1 ? "" : "s"} stay in All documents.` : ""))) return;
+      await post("/api/doc-folders/delete", { name });
+      if (state.folder === name) state.folder = "";
+      toast(`Folder “${esc(name)}” deleted`);
+    }
+    await refresh();
+  } catch (e) { toast(esc(e.message), { error: true, ttl: 8000 }); }
+}
+
+// ------------------------------------------------------------------ dragging documents onto the sidebar
+const DOC_MIME = "application/x-dm-documents";
+const CAN_DRAG = !matchMedia("(pointer: coarse)").matches;  // phones and tablets: Select → Move to folder instead
+const DROP_TARGETS = "[data-folder], [data-quick=trash], [data-new-folder]";
+
+function dragStart(e) {
+  const card = e.target.closest?.(".doc[draggable=true]");
+  if (!card) return;
+  const id = +card.dataset.id;
+  const ids = state.selecting && state.selected.has(id) ? [...state.selected] : [id];
+  state.dragIds = ids;
+  e.dataTransfer.setData(DOC_MIME, String(ids.length));
+  e.dataTransfer.effectAllowed = "move";
+  const ghost = document.createElement("div");
+  ghost.className = "drag-ghost";
+  ghost.textContent = ids.length === 1 ? (state.items.find((d) => d.id === id)?.title || "1 document").slice(0, 60)
+    : `${ids.length.toLocaleString()} documents`;
+  document.body.append(ghost);
+  e.dataTransfer.setDragImage(ghost, 14, 14);
+  setTimeout(() => ghost.remove(), 0);
+  document.body.classList.add("dragging-docs");
+}
+
+function dragEnd() {
+  state.dragIds = null;
+  document.body.classList.remove("dragging-docs");
+  $$(".drop-hover").forEach((el) => el.classList.remove("drop-hover"));
+}
+
+function dropTarget(e) {
+  const t = e.target.closest?.(DROP_TARGETS);
+  return t && !(t.dataset.folder !== undefined && t.dataset.folder === state.folder) ? t : null;  // not the folder it's in
+}
+
+function sidebarDragOver(e) {
+  if (!state.dragIds) return;
+  const t = dropTarget(e);
+  $$(".drop-hover").forEach((el) => el !== t && el.classList.remove("drop-hover"));
+  if (!t) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  t.classList.add("drop-hover");
+}
+
+function sidebarDrop(e) {
+  if (!state.dragIds) return;
+  const t = dropTarget(e), ids = state.dragIds;
+  e.preventDefault(); e.stopPropagation();
+  dragEnd();
+  if (!t) return;
+  if (t.dataset.folder !== undefined) runBulk(ids, "set_folder", t.dataset.folder);
+  else if (t.dataset.quick === "trash") runBulk(ids, "trash", "", { undo: true });
+  else if (t.dataset.newFolder !== undefined) newFolder(ids);
 }
 
 // ------------------------------------------------------------------ folder picker (the NAS, mounted at /nas)
@@ -1603,6 +1734,8 @@ function init() {
   $("#sidebar").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.folderMenu !== undefined) return openFolderMenu(b);
+    if (b.dataset.newFolder !== undefined) return newFolder();
     if (b.dataset.folder !== undefined) state.folder = state.folder === b.dataset.folder ? "" : b.dataset.folder;
     else if (b.dataset.type !== undefined) state.type = state.type === b.dataset.type ? "" : b.dataset.type;
     else if (b.dataset.year !== undefined) { state.year = state.year === b.dataset.year ? "" : b.dataset.year; state.date_from = state.date_to = ""; $("#f-from").value = $("#f-to").value = ""; }
@@ -1647,6 +1780,19 @@ function init() {
     openDoc(+card.dataset.id);
   });
   $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
+  $("#list").addEventListener("dragstart", dragStart);
+  $("#list").addEventListener("dragend", dragEnd);
+  $("#sidebar").addEventListener("dragover", sidebarDragOver);
+  $("#sidebar").addEventListener("drop", sidebarDrop);
+  $("#folder-menu").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-fm]");
+    if (b && !b.disabled) folderMenuAction(b.dataset.fm, $("#folder-menu").dataset.name);
+  });
+  document.addEventListener("click", (e) => {
+    if (!$("#folder-menu").hidden && !e.target.closest("#folder-menu, [data-folder-menu]")) closeFolderMenu();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#folder-menu").hidden) closeFolderMenu(); });
+  $("#sidebar").addEventListener("scroll", closeFolderMenu);
   $("#bulk-done").addEventListener("click", () => setSelecting(false));
   $("#bulk-all").addEventListener("change", (e) => {
     state.items.forEach((d) => e.target.checked ? state.selected.add(d.id) : state.selected.delete(d.id));
@@ -1704,6 +1850,11 @@ function init() {
   $("#d-status").addEventListener("click", (e) => { if (e.target.id === "d-restore") restoreDoc(state.current.id); });
   $("#btn-empty-trash").addEventListener("click", emptyTrash);
   $("#toasts").addEventListener("click", (e) => {
+    const many = e.target.closest("[data-undo-ids]");
+    if (many) {
+      many.closest(".toast").remove();
+      return runBulk(many.dataset.undoIds.split(",").map(Number), "restore");
+    }
     const b = e.target.closest("[data-undo]");
     if (!b) return;
     b.closest(".toast").remove();
@@ -1733,15 +1884,24 @@ function init() {
     $("#btn-filters").setAttribute("aria-expanded", String(open));
   });
   let dragDepth = 0;
-  window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; $("#drop-overlay").hidden = false; } });
+  window.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    dragDepth++;
+    const into = !state.trash && state.folder;
+    $("#drop-folder").hidden = !into;
+    if (into) $("#drop-folder").textContent = `Adding to the “${state.folder}” folder`;
+    $("#drop-overlay").hidden = false;
+  });
   window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("#drop-overlay").hidden = true; } });
   window.addEventListener("dragover", (e) => {
+    if (state.dragIds) return;  // documents being dragged: only sidebar entries take them (sidebarDragOver)
     e.preventDefault();
     const z = e.target.closest?.("[data-drop]");
     $$(".drop-zone").forEach((el) => el.classList.toggle("over", el === z));
   });
   window.addEventListener("drop", (e) => {
     e.preventDefault(); dragDepth = 0; $("#drop-overlay").hidden = true;
+    if (state.dragIds) return dragEnd();
     const mode = e.target.closest?.("[data-drop]")?.dataset.drop || "analyze";
     if (e.dataTransfer?.files?.length) uploadFiles(e.dataTransfer.files, mode);
   });

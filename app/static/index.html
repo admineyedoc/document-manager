@@ -133,7 +133,7 @@
           <button type="button" class="btn subtle" data-bulk="remove_tags" data-lib>Remove tag</button>
           <button type="button" class="btn subtle" data-bulk="set_type" data-lib>Set type</button>
           <button type="button" class="btn subtle" data-bulk="set_correspondent" data-lib>Set sender</button>
-          <button type="button" class="btn subtle" data-bulk="set_folder" data-lib data-needs-folders>Move to folder</button>
+          <button type="button" class="btn subtle" data-bulk="set_folder" data-lib>Move to folder</button>
           <button type="button" class="btn subtle" data-bulk="reprocess" data-lib>Re-analyze</button>
           <button type="button" class="btn danger" data-bulk="trash" data-lib>Move to trash</button>
           <button type="button" class="btn subtle" data-bulk="restore" data-trash>Restore</button>
@@ -483,7 +483,13 @@
     </div>
   </dialog>
 
+  <div class="menu folder-menu" id="folder-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-fm="rename"><b>Rename…</b></button>
+    <button type="button" role="menuitem" data-fm="delete"><b>Delete folder…</b><span>Its documents stay in All documents</span></button>
+  </div>
+
   <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-folder" id="drop-folder" hidden></div>
     <div class="drop-zone" data-drop="analyze"><b>Add &amp; analyze</b><span>Read, rename and file</span></div>
     <div class="drop-zone" data-drop="asis"><b>Import as-is</b><span>Keep names, no analysis or AI</span></div>
   </div>

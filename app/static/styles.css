@@ -540,3 +540,24 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .fp-new { display: flex; gap: 6px; margin-top: 8px; }
 .fp-new input { flex: 1; min-width: 0; margin: 0 !important; }
 .watch-folder-row .btn[data-browse], #watch-dir-browse { flex: none; }
+
+/* ---------- sidebar folders: menu, new folder, drag and drop ---------- */
+.folder-row { display: flex; align-items: center; }
+.folder-row .filter-link { flex: 1; min-width: 0; }
+.folder-row .filter-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-more { flex: none; opacity: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
+  padding: 3px 7px; margin-left: 2px; border-radius: 6px; font-size: 15px; line-height: 1; }
+.folder-row:hover .folder-more, .folder-more:focus-visible, .folder-more[aria-expanded="true"] { opacity: 1; }
+.folder-more:hover { background: var(--accent-soft); color: var(--text); }
+@media (hover: none) { .folder-more { opacity: 1; } }
+.filter-link.new-folder { color: var(--muted); }
+.filter-link.new-folder:hover { color: var(--accent); }
+.folder-menu { position: fixed; right: auto; top: 0; left: 0; width: 230px; }
+.drop-overlay .drop-folder { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 600; box-shadow: var(--shadow); }
+.doc-list:not(.selecting) .doc[draggable="true"]:active { cursor: grabbing; }
+body.dragging-docs .sidebar [data-folder], body.dragging-docs .sidebar [data-quick="trash"],
+body.dragging-docs .sidebar [data-new-folder] { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.sidebar .drop-hover, .sidebar .drop-hover .count { background: var(--accent) !important; color: #fff !important; outline: none !important; }
+.drag-ghost { position: fixed; top: -100px; left: -100px; background: var(--accent); color: #fff; font-weight: 600;
+  padding: 6px 12px; border-radius: 999px; font-size: 13px; box-shadow: var(--shadow); }

@@ -176,6 +176,19 @@ The app watches the folder mounted at `/inbox` (`./inbox` with the compose file,
 ScanSnap Home setup: create a profile with **Save to** set to the inbox folder, **file format** PDF, and no linked
 application. The file name doesn't matter, because the app renames each file.
 
+## Folders
+
+The sidebar lists folders under **All documents**: choosing one shows only its documents, and search, **Needs
+review**, **Trash** and the other filters work within it. **All documents** still shows everything.
+- **+ New folder** makes a folder in the app. Each folder's **⋯** menu can **Rename** or **Delete** it; deleting a
+  folder keeps its documents (they stay in All documents).
+- **Drag and drop** (on a computer): drag a document from the list onto a folder to move it there, onto **+ New
+  folder** to make one and move it in, or onto **Trash** (the message has **Undo**). In select mode, dragging a
+  ticked document takes all the ticked ones. On phones, use **Select → Move to folder**.
+- Files added while a folder is open (the Add button or dropped on the page) go into that folder.
+- A **watch folder** (below) fills the folder of the same name with what's saved to its NAS folder. Watching a share
+  as "Work" therefore fills an existing "Work" folder. A watched folder is deleted by removing it in Settings.
+
 ## More watch folders (shares), each with its own view
 
 Besides the scanner inbox, the app can watch other folders, for example a `Work` share on the NAS. Each one gets its

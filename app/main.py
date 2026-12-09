@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile as StarletteUpload
 from pydantic import BaseModel
 
-from . import ai, analyze, auth, backup, config, db, extract, lifecycle, mfa, ocr, processor, scan, trash, vault, watcher
+from . import ai, analyze, auth, backup, config, db, extract, folders, lifecycle, mfa, ocr, processor, scan, trash, vault, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -653,8 +653,11 @@ def _doc_or_404(doc_id: int, with_content=False) -> dict:
 
 @app.post("/api/upload")
 async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze", pattern="^(analyze|asis)$"),
-                 combine: bool = False):
-    """Upload files. combine=true joins the uploaded images (e.g. phone camera pages) into one PDF document."""
+                 combine: bool = False, folder: Optional[str] = None):
+    """Upload files. combine=true joins the uploaded images (e.g. phone camera pages) into one PDF document.
+    folder: list the new documents under that sidebar folder."""
+    if folder and folder not in folders.names():
+        raise HTTPException(400, f"No folder named \u201c{folder}\u201d")
     if combine:
         return {"results": [await _upload_combined(files, mode)]}
     results = []
@@ -667,7 +670,7 @@ async def upload(files: list[UploadFile] = File(...), mode: str = Query("analyze
             continue
         data = await f.read()  # kept in memory: nothing is written to disk until it's encrypted
         try:
-            doc, dup = await asyncio.to_thread(processor.ingest, data, name, mode)
+            doc, dup = await asyncio.to_thread(processor.ingest, data, name, mode, folder_name=folder or None)
             results.append({"file": name, "id": doc["id"], "duplicate": dup, "document": doc})
         except Exception as e:
             log.exception("Ingest failed for %s", vault.shown(name))
@@ -896,14 +899,8 @@ def get_thumb(doc_id: int):
 
 @app.get("/api/facets")
 def facets():
-    f = db.facets()
-    # Sidebar views: each watch folder from Settings (even before its first document), then any folder that's
-    # gone from Settings but still has documents.
-    counts = f.pop("sources")
-    names = [w["name"] for w in watcher.extra_folders()]
-    names += sorted(n for n in counts if n not in names)
-    return f | {"folders": [{"value": n, "count": counts.get(n, 0)} for n in names],
-                "ai_usage": db.ai_usage_summary(), "trash_days": config.TRASH_DAYS}
+    return db.facets() | {"folders": folders.listing(), "ai_usage": db.ai_usage_summary(),
+                          "trash_days": config.TRASH_DAYS}
 
 
 @app.get("/api/usage")
@@ -993,7 +990,7 @@ def bulk(body: Bulk):
     tags = analyze.split_tags(value)
     if body.action in ("add_tags", "remove_tags") and not tags:
         raise HTTPException(400, "Enter at least one tag")
-    if body.action == "set_folder" and value and value not in [f["value"] for f in facets()["folders"]]:
+    if body.action == "set_folder" and value and value not in folders.names():
         raise HTTPException(400, f"No folder named \u201c{value}\u201d")
     if body.action == "set_type" and value not in analyze.TYPE_LABELS:
         raise HTTPException(400, f"Unknown type. Valid: {', '.join(analyze.TYPE_LABELS)}")
@@ -1147,24 +1144,25 @@ def put_settings(body: Settings):
         backup_values = backup.validate(body.backup_enabled, body.backup_time, body.backup_keep, body.backup_timezone)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    folders = inbox = None
+    watch = inbox = None
     try:
         if body.watch_folders is not None:
             new_inbox = Path(body.watch_dir.strip()).expanduser() if (body.watch_dir or "").strip() else None
-            folders = watcher.validate_folders(body.watch_folders, new_inbox)
+            watch = watcher.validate_folders(body.watch_folders, new_inbox)
         if body.watch_dir is not None and body.watch_dir.strip():
-            inbox = watcher.validate_folder(body.watch_dir.strip(), folders)
+            inbox = watcher.validate_folder(body.watch_dir.strip(), watch)
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
     if inbox is not None:
         db.set_setting("watch_dir", str(inbox))
-    if folders is not None:
+    if watch is not None:
         before = {f["path"]: f["name"] for f in watcher.extra_folders()}
-        for f in folders:  # same folder, new name: its documents move to the new name's view
+        for f in watch:  # same folder, new name: its documents move to the new name's view
             old = before.get(f["path"])
-            if old and old != f["name"] and not any(o["name"] == old for o in folders):
+            if old and old != f["name"] and not any(o["name"] == old for o in watch):
                 db.rename_source(old, f["name"])
-        db.set_setting("watch_folders", json.dumps(folders))
+                watcher.rename_status(old, f["name"])
+        db.set_setting("watch_folders", json.dumps(watch))
     if body.ai_mode is not None:
         if body.ai_mode not in ("off", "auto", "always"):
             raise HTTPException(400, "ai_mode must be off, auto or always")
@@ -1182,6 +1180,40 @@ def put_settings(body: Settings):
     if backup_values:
         backup.save(backup_values)
     return get_settings()
+
+
+class FolderName(BaseModel):
+    name: str
+    new_name: Optional[str] = None
+
+
+@app.post("/api/doc-folders")
+def create_doc_folder(body: FolderName):
+    """A folder made in the app (a sidebar view), not tied to a watched share."""
+    try:
+        return {"name": folders.create(body.name), "folders": folders.listing()}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/doc-folders/rename")
+def rename_doc_folder(body: FolderName):
+    try:
+        return {"name": folders.rename(body.name, body.new_name or ""), "folders": folders.listing()}
+    except KeyError:
+        raise HTTPException(404, "No such folder")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/doc-folders/delete")
+def delete_doc_folder(body: FolderName):
+    try:
+        return {"documents": folders.delete(body.name), "folders": folders.listing()}
+    except KeyError:
+        raise HTTPException(404, "No such folder")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
 
 
 @app.get("/api/folders")
