@@ -179,12 +179,15 @@ application. The file name doesn't matter, because the app renames each file.
 ## Folders
 
 The sidebar lists folders under **All documents**: choosing one shows only its documents, and search, **Needs
-review**, **Trash** and the other filters work within it. **All documents** still shows everything.
+review**, **Trash** and the other filters work within it. **All documents** lists only documents that aren't in a
+folder, so filing a document takes it off that list. A search typed in **All documents** still looks in every folder
+(those results show the folder's name), and **Needs review** and **Trash** cover every folder too.
 - **+ New folder** makes a folder in the app. Each folder's **⋯** menu can **Rename** or **Delete** it; deleting a
-  folder keeps its documents (they stay in All documents).
+  folder keeps its documents (they go back to All documents).
 - **Drag and drop** (on a computer): drag a document from the list onto a folder to move it there, onto **+ New
   folder** to make one and move it in, or onto **Trash** (the message has **Undo**). In select mode, dragging a
-  ticked document takes all the ticked ones. On phones, use **Select → Move to folder**.
+  ticked document takes all the ticked ones. Dropping documents on **All documents** takes them out of their folder.
+  On phones, use **Select → Move to folder**.
 - Files added while a folder is open (the Add button or dropped on the page) go into that folder.
 - A **watch folder** (below) fills the folder of the same name with what's saved to its NAS folder. Watching a share
   as "Work" therefore fills an existing "Work" folder. A watched folder is deleted by removing it in Settings.
@@ -193,7 +196,8 @@ review**, **Trash** and the other filters work within it. **All documents** stil
 
 Besides the scanner inbox, the app can watch other folders, for example a `Work` share on the NAS. Each one gets its
 own entry in the sidebar, under **All documents**: choosing **Work** shows only what was saved to that folder, and
-search, **Needs review**, **Trash** and the other filters work within it. **All documents** still shows everything.
+search, **Needs review**, **Trash** and the other filters work within it. Its documents aren't listed in **All
+documents**, but a search there finds them.
 - **Mount the NAS once,** at `/nas`: the Synology compose file does this with `- /volume1:/nas`. After that, folders
   are added, changed and removed in **Settings → More watch folders** only, with no compose changes or restarts:
   **Add folder…** opens the NAS, where you pick a shared folder or a folder inside one (or make a **New folder**). The

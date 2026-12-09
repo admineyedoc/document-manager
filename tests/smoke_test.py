@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -161,6 +162,19 @@ def main():
         back = call("GET", f"/api/documents/{tid}")
         checks.append(("trash: delete, list, restore", in_trash and hidden and back["deleted_at"] is None
                        and back["stored_name"] == docs["scan"]["stored_name"]))
+
+        # Folders: a filed document leaves All documents (unfiled=true) but search still finds it
+        fname = f"Smoke {RUN}"
+        call("POST", "/api/doc-folders", json.dumps({"name": fname}).encode(), {"Content-Type": "application/json"})
+        call("POST", "/api/documents/bulk", json.dumps({"ids": [tid], "action": "set_folder", "value": fname}).encode(),
+             {"Content-Type": "application/json"})
+        unfiled = [d["id"] for d in call("GET", "/api/documents?unfiled=true&limit=500")["items"]]
+        in_folder = [d["id"] for d in call("GET", f"/api/documents?folder={urllib.parse.quote(fname)}&limit=500")["items"]]
+        found = [d["id"] for d in call("GET", "/api/documents?q=acme%20plumbing&limit=500")["items"]]
+        call("POST", "/api/doc-folders/delete", json.dumps({"name": fname}).encode(), {"Content-Type": "application/json"})
+        back_unfiled = tid in [d["id"] for d in call("GET", "/api/documents?unfiled=true&limit=500")["items"]]
+        checks.append(("folders: filed documents leave All documents", tid not in unfiled and tid in in_folder
+                       and tid in found and back_unfiled))
 
         failed = 0
         for name, ok in checks:

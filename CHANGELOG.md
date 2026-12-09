@@ -9,6 +9,16 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-09
+
+### Changed
+- **All documents lists only documents that aren't in a folder.** Moving a document into a folder (or saving it to a
+  watched folder) takes it off the All documents list; it's under its folder in the sidebar. A search typed in All
+  documents still looks in every folder, and those results show the folder's name. Needs review and Trash still cover
+  every folder. Dropping documents on **All documents** takes them out of their folder, and deleting a folder puts
+  its documents back in All documents. If every document is in a folder, All documents says so instead of looking
+  empty.
+
 ### Added
 - **Downgrade guard.** The library now records the oldest version that can still use it safely. If a future version
   changes the library in a way older versions would get wrong, an older version shows a clear message (Install the

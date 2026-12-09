@@ -124,11 +124,15 @@ function params(extra = {}) {
   for (const k of ["q", "folder", "type", "correspondent", "tag", "year", "date_from", "date_to", "min_amount", "max_amount", "sort"])
     if (state[k] !== "" && state[k] != null) p.set(k, state[k]);
   if (state.review) p.set("review", "true");
+  if (unfiledView()) p.set("unfiled", "true");
   if (state.trash) { p.set("trash", "true"); if (!state.q) p.set("sort", "deleted"); }
   p.set("limit", PAGE);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p;
 }
+
+// All documents lists only what isn't in a folder; a search (typed words) still looks in every folder.
+const unfiledView = () => !state.folder && !state.review && !state.trash && !state.q;
 
 // Browsers that can't show a PDF inside the page: no built-in viewer, or a phone/tablet (touch screens).
 const inlinePdfUnsupported = () => navigator.pdfViewerEnabled === false || matchMedia("(pointer: coarse)").matches;
@@ -167,7 +171,11 @@ function renderList() {
   $("#trash-note").textContent = `Documents in the trash are deleted for good ${state.trashDays} days after they were moved here.`;
   $("#btn-empty-trash").hidden = !state.items.length;
   $(".sort").hidden = state.trash && !state.q;
-  if (!state.items.length && state.trash && !state.q && state.total === 0) {
+  const filed = Object.values(state.folderInfo || {}).reduce((n, f) => n + (f.count || 0), 0);
+  if (!state.items.length && unfiledView() && !anyFilter && filed) {
+    $("#empty").hidden = true;
+    list.innerHTML = `<div class="empty"><h2>Everything is in a folder</h2><p>Documents you put in a folder are listed under that folder in the sidebar, not here. Search finds them in every folder.</p></div>`;
+  } else if (!state.items.length && state.trash && !state.q && state.total === 0) {
     list.innerHTML = `<div class="empty"><h2>The trash is empty</h2><p>Deleted documents stay here for ${state.trashDays} days, so you can restore them.</p></div>`;
   } else if (!state.items.length && anyFilter) {
     list.innerHTML = `<div class="empty"><h2>No matches</h2><p>Try fewer words or clear some filters.</p></div>`;
@@ -193,6 +201,7 @@ function docCard(d) {
   if (d.import_mode === "asis" && !busy && show("asis")) badges.push(`<span class="badge asis" title="Imported as-is: original file and name kept, not analyzed">As-is</span>`);
   if (d.ai_used && show("ai")) badges.push(`<span class="badge ai" title="${esc(d.ai_reason || "")}">AI</span>`);
   if (d.method && d.method.startsWith("ocr") && show("ocr")) badges.push(`<span class="badge ocr">OCR</span>`);
+  if (d.source && !state.folder && !d.deleted_at) badges.push(`<span class="badge folder" title="In the “${esc(d.source)}” folder">${esc(d.source)}</span>`);
   if (d.needs_review && !busy && !d.deleted_at && show("review")) badges.push(`<span class="badge review">Review</span>`);
   if (d.deleted_at) {
     const days = daysLeft(d);
@@ -295,6 +304,7 @@ async function loadFacets() {
     + `<button class="filter-link new-folder" data-new-folder>+ New folder</button>`;
   $$("[data-quick]").forEach((b) => b.classList.toggle("active",
     b.dataset.quick === "all" ? !state.folder && !state.review && !state.trash : !!state[b.dataset.quick]));
+  if (state.selKey && !state.items.length) renderList();  // an empty list's message depends on the folder counts
 }
 
 function refresh() { return Promise.all([search(), loadFacets()]); }
@@ -1423,7 +1433,7 @@ async function bulkAction(action) {
     value = await askBulk(`Move ${docs} to a folder`,
       `<label>Folder <select>${opts.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("")}
         <option value="+new">New folder…</option>
-        <option value="-">No folder (All documents only)</option></select></label>`,  // "-": askBulk treats "" as not entered
+        <option value="-">No folder (back to All documents)</option></select></label>`,  // "-": askBulk treats "" as not entered
       "Changes where they're listed in the sidebar. Their files stay where they are in the library.", field, "Move");
   } else if (action === "reprocess") {
     value = await askBulk(`Re-analyze ${docs}`,
@@ -1493,7 +1503,7 @@ function openFolderMenu(btn) {
   const info = state.folderInfo?.[btn.dataset.folderMenu] || {};
   menu.dataset.name = btn.dataset.folderMenu;
   menu.querySelector('[data-fm="delete"] span').textContent = info.watched
-    ? "Watched: stop watching it in Settings first" : "Its documents stay in All documents";
+    ? "Watched: stop watching it in Settings first" : "Its documents go back to All documents";
   menu.querySelector('[data-fm="delete"]').disabled = !!info.watched;
   const r = btn.getBoundingClientRect();
   menu.hidden = false;
@@ -1522,7 +1532,7 @@ async function folderMenuAction(what, name) {
       toast(`Renamed to “${esc(r.name)}”`);
     } else if (what === "delete") {
       const n = info.count || 0;
-      if (!confirm(`Delete the folder “${name}”?` + (n ? ` Its ${n} document${n === 1 ? "" : "s"} stay in All documents.` : ""))) return;
+      if (!confirm(`Delete the folder “${name}”?` + (n ? ` Its ${n} document${n === 1 ? "" : "s"} go back to All documents.` : ""))) return;
       await post("/api/doc-folders/delete", { name });
       if (state.folder === name) state.folder = "";
       toast(`Folder “${esc(name)}” deleted`);
@@ -1534,7 +1544,7 @@ async function folderMenuAction(what, name) {
 // ------------------------------------------------------------------ dragging documents onto the sidebar
 const DOC_MIME = "application/x-dm-documents";
 const CAN_DRAG = !matchMedia("(pointer: coarse)").matches;  // phones and tablets: Select → Move to folder instead
-const DROP_TARGETS = "[data-folder], [data-quick=trash], [data-new-folder]";
+const DROP_TARGETS = "[data-folder], [data-quick=all], [data-quick=trash], [data-new-folder]";
 
 function dragStart(e) {
   const card = e.target.closest?.(".doc[draggable=true]");
@@ -1562,6 +1572,7 @@ function dragEnd() {
 
 function dropTarget(e) {
   const t = e.target.closest?.(DROP_TARGETS);
+  if (t?.dataset.quick === "all" && !state.dragIds.some((id) => state.items.find((d) => d.id === id)?.source)) return null;  // none in a folder
   return t && !(t.dataset.folder !== undefined && t.dataset.folder === state.folder) ? t : null;  // not the folder it's in
 }
 
@@ -1582,6 +1593,7 @@ function sidebarDrop(e) {
   dragEnd();
   if (!t) return;
   if (t.dataset.folder !== undefined) runBulk(ids, "set_folder", t.dataset.folder);
+  else if (t.dataset.quick === "all") runBulk(ids, "set_folder", "");  // out of its folder, back to All documents
   else if (t.dataset.quick === "trash") runBulk(ids, "trash", "", { undo: true });
   else if (t.dataset.newFolder !== undefined) newFolder(ids);
 }

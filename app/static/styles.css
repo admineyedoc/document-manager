@@ -332,6 +332,7 @@ fieldset { min-width: 0; }  /* default min-content lets long paths widen the dia
   border: 0; border-radius: 7px; padding: 8px 10px; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { background: var(--accent-soft); outline: none; }
 .menu button span { color: var(--muted); font-size: 12px; }
+.badge.folder { background: var(--accent-soft); color: var(--accent); }
 .badge.asis { background: var(--ok-soft); color: var(--ok); }
 
 dialog select { width: 100%; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px 8px;

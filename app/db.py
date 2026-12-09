@@ -424,8 +424,9 @@ def fts_query(text: str) -> str | None:
 
 def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, date_to=None,
            min_amount=None, max_amount=None, status=None, needs_review=None, source=None,
-           sort="date_desc", limit=50, offset=0, trash=False, ids_only=False) -> dict:
+           sort="date_desc", limit=50, offset=0, trash=False, ids_only=False, unfiled=False) -> dict:
     """trash=False: the library; trash=True: only documents in the trash.
+    unfiled: only documents not in any sidebar folder (the All documents view).
     ids_only: every matching id (no paging), for "select all"."""
     where, params = ["d.deleted_at IS NOT NULL" if trash else "d.deleted_at IS NULL"], []
     join = ""
@@ -467,6 +468,8 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
         where.append("d.needs_review = 1")
     if source:
         where.append("d.source = ?"); params.append(source)
+    elif unfiled:
+        where.append("d.source IS NULL")
 
     cols = ", ".join(f"d.{c.strip()}" for c in LIST_COLUMNS.split(","))
     wsql = "WHERE " + " AND ".join(where)

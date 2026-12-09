@@ -832,9 +832,10 @@ def list_documents(
     status: Optional[str] = None, review: bool = False, in_trash: bool = Query(False, alias="trash"),
     source: Optional[str] = Query(None, alias="folder"),
     sort: str = Query("relevance"), limit: int = Query(50, le=500), offset: int = 0,
-    ids_only: bool = Query(False, alias="ids"),
+    ids_only: bool = Query(False, alias="ids"), unfiled: bool = False,
 ):
-    """ids=true: just the ids of every match, unpaged ({"ids": [...]}), for "select all"."""
+    """ids=true: just the ids of every match, unpaged ({"ids": [...]}), for "select all".
+    unfiled=true: only documents not in a sidebar folder (All documents)."""
     if year:
         date_from, date_to = f"{year}-01-01", f"{year}-12-31"
     if sort == "relevance" and not q:
@@ -842,7 +843,7 @@ def list_documents(
     return db.search(q=q, doc_type=type, correspondent=correspondent, tag=tag, date_from=date_from,
                      date_to=date_to, min_amount=min_amount, max_amount=max_amount, status=status,
                      needs_review=review, source=source, sort=sort, limit=limit, offset=offset, trash=in_trash,
-                     ids_only=ids_only)
+                     ids_only=ids_only, unfiled=unfiled)
 
 
 @app.get("/api/documents/{doc_id}")
