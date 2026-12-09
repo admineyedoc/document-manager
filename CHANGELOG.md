@@ -9,6 +9,25 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-09
+
+### Fixed
+- **The top bar stays visible while scrolling** on computers and phones, so search, scan and Add are always in
+  reach. It was meant to, but scrolled away after the first screen. The filter sidebar on computers now also
+  stays in place, just below the top bar.
+- **Search is much faster and no longer freezes the app.** On a 5,000-document encrypted test library a search
+  for "invoice" went from about 2 seconds to 50 ms, and a 1–2 letter search-as-you-type prefix from about
+  36 seconds to under 0.1 second. Changes:
+  - Result snippets are made only for the page of results shown, not for every match before sorting.
+  - The database keeps each document's long text after its other fields, so filters and lists no longer read
+    (and decrypt) the full text of every document. The full-text index gains a prefix index for
+    search-as-you-type, and status changes no longer re-index a document's text.
+  - Searches, lists and counts use their own read connections, so they no longer wait behind each other, imports
+    or edits.
+  - The browser cancels a search when a newer one replaces it.
+  - The first start after updating upgrades the database once, during "Opening the library". It takes a few
+    seconds for a large library.
+
 ## [2.7.0] - 2026-12-07
 
 ### Changed

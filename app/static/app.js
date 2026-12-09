@@ -128,11 +128,19 @@ function params(extra = {}) {
   return p;
 }
 
-let searchSeq = 0;
+let searchSeq = 0, searchAbort = null;
 async function search(append = false) {
   const seq = ++searchSeq;
   if (!append) state.offset = 0;
-  const data = await api("/api/documents?" + params({ offset: state.offset }));
+  searchAbort?.abort();  // a newer search replaces one still running: free the connection for it
+  const ctl = searchAbort = new AbortController();
+  let data;
+  try {
+    data = await api("/api/documents?" + params({ offset: state.offset }), { signal: ctl.signal });
+  } catch (e) {
+    if (ctl.signal.aborted) return;
+    throw e;
+  }
   if (seq !== searchSeq) return;
   state.total = data.total;
   state.items = append ? state.items.concat(data.items) : data.items;
@@ -1277,6 +1285,8 @@ function stepDensity(step) {
 }
 
 function init() {
+  const topbar = $(".topbar");  // sticky; the sidebar sticks just below it
+  new ResizeObserver(() => document.documentElement.style.setProperty("--topbar-h", `${topbar.offsetHeight}px`)).observe(topbar);
   let saved = null;
   try { saved = localStorage.getItem("dm-density"); } catch (e) { /* private mode */ }
   setDensity(saved);

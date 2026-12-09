@@ -42,7 +42,9 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; }
+html { height: 100%; }
+body { min-height: 100%; }  /* not height: a one-screen-tall body would carry the sticky top bar away with it */
 body {
   background: var(--bg); color: var(--text);
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -83,8 +85,10 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .btn:disabled { opacity: .5; cursor: default; }
 
 /* ---------- layout ---------- */
-.layout { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 57px); }
-.sidebar { border-right: 1px solid var(--line); padding: 16px; overflow-y: auto; position: sticky; top: 57px; height: calc(100vh - 57px); }
+/* --topbar-h: the top bar's real height, kept up to date by app.js, so the sticky sidebar sits right under it */
+.layout { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - var(--topbar-h, 63px)); }
+.sidebar { border-right: 1px solid var(--line); padding: 16px; overflow-y: auto; position: sticky;
+  top: var(--topbar-h, 63px); height: calc(100vh - var(--topbar-h, 63px)); }
 .results { padding: 16px 24px 40px; min-width: 0; }
 
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }

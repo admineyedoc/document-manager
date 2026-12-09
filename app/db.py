@@ -1,4 +1,5 @@
 """SQLite storage with an FTS5 full-text index over document metadata and content."""
+import logging
 import re
 import threading
 from contextlib import contextmanager
@@ -8,7 +9,9 @@ import sqlcipher3.dbapi2 as sqlite3  # SQLite with SQLCipher encryption; plain S
 
 from . import config, vault
 
-_lock = threading.RLock()
+_lock = threading.RLock()        # the shared write connection
+_pool_lock = threading.Lock()   # the idle read connections
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -28,9 +31,6 @@ CREATE TABLE IF NOT EXISTS documents (
     amount          REAL,
     account         TEXT,      -- last 4 digits only
     tags            TEXT,      -- comma separated
-    summary         TEXT,
-    notes           TEXT,
-    content         TEXT,      -- full extracted text
     status          TEXT NOT NULL DEFAULT 'queued',  -- queued|processing|done|error
     method          TEXT,      -- text|ocr|mixed (+ai)
     confidence      REAL,
@@ -39,16 +39,26 @@ CREATE TABLE IF NOT EXISTS documents (
     ai_reason       TEXT,
     needs_review    INTEGER NOT NULL DEFAULT 0,
     error           TEXT,
+    import_mode     TEXT,      -- NULL = analyze, 'asis' = keep as-is
+    deleted_at      TEXT,      -- when it was moved to the trash
+    trashed_from    TEXT,      -- where it was before
+    moving_from     TEXT,      -- set while a file moves (rename, trash, restore), so recover() can finish it
     created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
+    updated_at      TEXT NOT NULL,
+    -- Long text last: SQLite reads a row's columns in order, so any column stored after the full text
+    -- would make every filter or list query read (and decrypt) all of that text's overflow pages.
+    summary         TEXT,
+    notes           TEXT,
+    content         TEXT       -- full extracted text
 );
 CREATE INDEX IF NOT EXISTS idx_docs_date ON documents(doc_date);
 CREATE INDEX IF NOT EXISTS idx_docs_type ON documents(doc_type);
 CREATE INDEX IF NOT EXISTS idx_docs_corr ON documents(correspondent);
+CREATE INDEX IF NOT EXISTS idx_docs_updated ON documents(updated_at);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
     title, correspondent, doc_type, tags, summary, notes, content, original_name,
-    content='documents', content_rowid='id', tokenize='porter unicode61'
+    content='documents', content_rowid='id', tokenize='porter unicode61', prefix='2 3'
 );
 CREATE TRIGGER IF NOT EXISTS docs_ai AFTER INSERT ON documents BEGIN
   INSERT INTO documents_fts(rowid, title, correspondent, doc_type, tags, summary, notes, content, original_name)
@@ -58,7 +68,8 @@ CREATE TRIGGER IF NOT EXISTS docs_ad AFTER DELETE ON documents BEGIN
   INSERT INTO documents_fts(documents_fts, rowid, title, correspondent, doc_type, tags, summary, notes, content, original_name)
   VALUES ('delete', old.id, old.title, old.correspondent, old.doc_type, old.tags, old.summary, old.notes, old.content, old.original_name);
 END;
-CREATE TRIGGER IF NOT EXISTS docs_au AFTER UPDATE ON documents BEGIN
+CREATE TRIGGER IF NOT EXISTS docs_au AFTER UPDATE OF title, correspondent, doc_type, tags, summary, notes, content,
+    original_name ON documents BEGIN  -- status and other bookkeeping updates leave the index alone
   INSERT INTO documents_fts(documents_fts, rowid, title, correspondent, doc_type, tags, summary, notes, content, original_name)
   VALUES ('delete', old.id, old.title, old.correspondent, old.doc_type, old.tags, old.summary, old.notes, old.content, old.original_name);
   INSERT INTO documents_fts(rowid, title, correspondent, doc_type, tags, summary, notes, content, original_name)
@@ -114,20 +125,27 @@ def _connect() -> sqlite3.Connection:
 
 
 _conn = None
+_readers: list = []      # idle read-only connections, reused (WAL lets them run alongside writes)
+_reader_gen = 0          # bumped by close(), so connections opened before it are dropped on return
 
 
 def close():
-    """Close the shared connection (the next tx() reopens it); used when the database file is replaced."""
-    global _conn
+    """Close the shared connections (the next use reopens them); used when the database file is replaced."""
+    global _conn, _reader_gen
     with _lock:
         if _conn is not None:
             _conn.close()
             _conn = None
+    with _pool_lock:
+        _reader_gen += 1
+        idle, _readers[:] = list(_readers), []
+    for _, conn in idle:
+        conn.close()
 
 
 @contextmanager
 def tx():
-    """Serialized access to a single shared connection (fine for a local single-user app)."""
+    """Serialized access to a single shared connection, for anything that writes."""
     global _conn
     with _lock:
         if _conn is None:
@@ -138,6 +156,35 @@ def tx():
         except Exception:
             _conn.rollback()
             raise
+
+
+@contextmanager
+def read():
+    """A connection for read-only queries (search, lists, counts). Unlike tx() it doesn't wait for other
+    requests or the processor: each concurrent reader gets its own connection and sees the last commit."""
+    with _pool_lock:
+        gen = _reader_gen
+        conn = _readers.pop()[1] if _readers else None
+    if conn is None:
+        conn = _connect()
+        conn.execute("PRAGMA query_only=ON")
+    ok = False
+    try:
+        yield conn
+        ok = True
+    finally:
+        if conn.in_transaction:
+            conn.rollback()
+        with _pool_lock:
+            if ok and gen == _reader_gen and len(_readers) < 8:
+                _readers.append((gen, conn))
+                conn = None
+        if conn is not None:
+            conn.close()
+
+
+INDEX_DELETED = "CREATE INDEX IF NOT EXISTS idx_docs_deleted ON documents(deleted_at)"  # after the column exists
+SCHEMA_VERSION = 1  # PRAGMA user_version; 1 = content-last row layout, FTS prefix index, narrower update trigger
 
 
 def init():
@@ -151,7 +198,35 @@ def init():
             c.execute("ALTER TABLE documents ADD COLUMN trashed_from TEXT")
         if "moving_from" not in cols:  # set while a file moves (rename, trash, restore), so recover() can finish it
             c.execute("ALTER TABLE documents ADD COLUMN moving_from TEXT")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_docs_deleted ON documents(deleted_at)")
+        c.execute(INDEX_DELETED)
+        if c.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            _upgrade_layout(c)
+    with tx() as c:
+        c.execute("PRAGMA optimize=0x10002")  # refresh query-planner statistics where they are missing or stale
+
+
+def _upgrade_layout(c):
+    """Rebuild the documents table with the long text columns last and the full-text index with prefix
+    support (both make search much faster), in one transaction. Ids are kept."""
+    log.info("Upgrading the library's search index. This runs once and can take a minute for a large library.")
+    want = re.search(r"CREATE TABLE IF NOT EXISTS documents \((.*?)\n\);", SCHEMA, re.S).group(0)
+    names = [r["name"] for r in c.execute("PRAGMA table_info(documents)")]
+    order = re.findall(r"^    (\w+)\s", want, re.M)
+    if set(names) - set(order):
+        raise RuntimeError(f"Unexpected columns in documents: {set(names) - set(order)}")
+    steps = ["DROP TABLE IF EXISTS documents_fts"] + [f"DROP TRIGGER IF EXISTS {t}" for t in ("docs_ai", "docs_ad", "docs_au")]
+    if names != order:
+        steps += [want.replace("IF NOT EXISTS documents", "documents_new"),
+                  f"INSERT INTO documents_new({', '.join(names)}) SELECT {', '.join(names)} FROM documents",
+                  "DROP TABLE documents",
+                  "ALTER TABLE documents_new RENAME TO documents"]
+    steps += [SCHEMA.replace("PRAGMA journal_mode=WAL;", ""), INDEX_DELETED,  # indexes, full-text table, triggers
+              "INSERT INTO documents_fts(documents_fts) VALUES('rebuild')",
+              "INSERT INTO documents_fts(documents_fts) VALUES('optimize')",
+              f"PRAGMA user_version={SCHEMA_VERSION}"]
+    c.commit()
+    c.executescript("BEGIN IMMEDIATE;\n" + ";\n".join(x.strip().rstrip(";") for x in steps) + ";\nCOMMIT;")
+    log.info("Search index upgraded")
 
 
 def row_to_dict(row) -> dict | None:
@@ -205,7 +280,7 @@ def update_document(doc_id: int, **fields):
 
 def get_document(doc_id: int, with_content=True) -> dict | None:
     cols = "*" if with_content else LIST_COLUMNS
-    with tx() as c:
+    with read() as c:
         return row_to_dict(c.execute(f"SELECT {cols} FROM documents WHERE id=?", (doc_id,)).fetchone())
 
 
@@ -293,7 +368,6 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
     """trash=False: the library; trash=True: only documents in the trash."""
     where, params = ["d.deleted_at IS NOT NULL" if trash else "d.deleted_at IS NULL"], []
     join = ""
-    select_extra = "NULL AS snippet"
     order = {
         "date_desc": "d.doc_date IS NULL, d.doc_date DESC, d.id DESC",
         "date_asc": "d.doc_date IS NULL, d.doc_date ASC, d.id ASC",
@@ -308,7 +382,6 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
         join = "JOIN documents_fts f ON f.rowid = d.id"
         where.append("documents_fts MATCH ?")
         params.append(fq)
-        select_extra = "snippet(documents_fts, 6, '<mark>', '</mark>', ' … ', 18) AS snippet"
         if sort == "relevance" or not sort:
             # bm25 weights: title, correspondent, type, tags, summary, notes, content, filename
             order = "bm25(documents_fts, 8.0, 6.0, 3.0, 5.0, 2.0, 2.0, 1.0, 2.0)"
@@ -334,16 +407,26 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
 
     cols = ", ".join(f"d.{c.strip()}" for c in LIST_COLUMNS.split(","))
     wsql = "WHERE " + " AND ".join(where)
-    with tx() as c:
+    with read() as c:
         total = c.execute(f"SELECT COUNT(*) FROM documents d {join} {wsql}", params).fetchone()[0]
-        rows = c.execute(
-            f"SELECT {cols}, {select_extra} FROM documents d {join} {wsql} ORDER BY {order} LIMIT ? OFFSET ?",
-            (*params, limit, offset)).fetchall()
-    return {"total": total, "items": [dict(r) for r in rows]}
+        rows = [dict(r) for r in c.execute(
+            f"SELECT {cols} FROM documents d {join} {wsql} ORDER BY {order} LIMIT ? OFFSET ?",
+            (*params, limit, offset))]
+        snippets = {}
+        if fq and rows:
+            # Snippets only for the page being returned: snippet() re-reads and re-tokenizes a document's
+            # whole text, so computing it in the query above would do that for every match before sorting.
+            ids = [r["id"] for r in rows]
+            snippets = dict(c.execute(
+                "SELECT rowid, snippet(documents_fts, 6, '<mark>', '</mark>', ' … ', 18) FROM documents_fts "
+                f"WHERE documents_fts MATCH ? AND rowid IN ({','.join('?' * len(ids))})", (fq, *ids)).fetchall())
+    for r in rows:
+        r["snippet"] = snippets.get(r["id"])
+    return {"total": total, "items": rows}
 
 
 def facets() -> dict:
-    with tx() as c:
+    with read() as c:
         types = [dict(r) for r in c.execute(
             "SELECT doc_type AS value, COUNT(*) AS count FROM documents WHERE doc_type IS NOT NULL AND deleted_at IS NULL "
             "GROUP BY doc_type ORDER BY count DESC")]
@@ -385,7 +468,7 @@ _USAGE_SUM = ("COUNT(*) AS calls, COALESCE(SUM(input_tokens + cache_write_tokens
 
 def ai_usage_summary() -> dict:
     month_start = datetime.now(timezone.utc).strftime("%Y-%m-01")
-    with tx() as c:
+    with read() as c:
         total = dict(c.execute(f"SELECT {_USAGE_SUM} FROM ai_usage").fetchone())
         month = dict(c.execute(f"SELECT {_USAGE_SUM} FROM ai_usage WHERE created_at >= ?", (month_start,)).fetchone())
         by_model = [dict(r) for r in c.execute(
@@ -396,12 +479,12 @@ def ai_usage_summary() -> dict:
 
 
 def ai_usage_for_document(doc_id: int) -> dict:
-    with tx() as c:
+    with read() as c:
         return {k: (v or 0) for k, v in dict(c.execute(
             f"SELECT {_USAGE_SUM} FROM ai_usage WHERE doc_id=?", (doc_id,)).fetchone()).items()}
 
 
 def changes() -> dict:
-    with tx() as c:
+    with read() as c:
         r = c.execute("SELECT COUNT(*) AS total, MAX(updated_at) AS last FROM documents").fetchone()
     return {"total": r["total"], "last": r["last"]}
