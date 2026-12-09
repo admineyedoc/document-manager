@@ -100,6 +100,7 @@
         <button class="btn subtle filters-toggle" id="btn-filters" aria-controls="sidebar" aria-expanded="false">Filters <span id="filter-count"></span></button>
         <div id="result-count" class="muted"></div>
         <div class="active-filters" id="active-filters"></div>
+        <button type="button" class="btn subtle" id="btn-select" aria-pressed="false" title="Select several documents to tag, change or delete together">Select</button>
         <div class="density" role="group" aria-label="Row size">
           <button type="button" class="btn subtle" id="density-less" title="Smaller rows: fit more on the page" aria-label="Smaller rows">−</button>
           <button type="button" class="btn subtle" id="density-more" title="Larger rows" aria-label="Larger rows">+</button>
@@ -121,6 +122,23 @@
       </div>
       <div id="list" class="doc-list" data-density="normal"></div>
       <div class="pager"><button class="btn subtle" id="btn-more" hidden>Load more</button></div>
+      <div class="bulk-bar" id="bulk-bar" role="toolbar" aria-label="Selected documents" hidden>
+        <div class="bulk-sel">
+          <label class="bulk-all" title="Select or clear all loaded documents"><input type="checkbox" id="bulk-all" aria-label="Select all loaded documents"> <span id="bulk-count">0 selected</span></label>
+          <button type="button" class="linklike" id="bulk-all-matching" hidden></button>
+        </div>
+        <div class="bulk-actions">
+          <button type="button" class="btn subtle" data-bulk="add_tags" data-lib>Add tag</button>
+          <button type="button" class="btn subtle" data-bulk="remove_tags" data-lib>Remove tag</button>
+          <button type="button" class="btn subtle" data-bulk="set_type" data-lib>Set type</button>
+          <button type="button" class="btn subtle" data-bulk="set_correspondent" data-lib>Set sender</button>
+          <button type="button" class="btn subtle" data-bulk="reprocess" data-lib>Re-analyze</button>
+          <button type="button" class="btn danger" data-bulk="trash" data-lib>Move to trash</button>
+          <button type="button" class="btn subtle" data-bulk="restore" data-trash>Restore</button>
+          <button type="button" class="btn danger" data-bulk="delete_forever" data-trash>Delete forever</button>
+          <button type="button" class="btn subtle" id="bulk-done">Done</button>
+        </div>
+      </div>
       <div id="empty" class="empty" hidden>
         <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true"><path d="M6 2h9l5 5v15a0 0 0 010 0H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
         <h2>No documents yet</h2>
@@ -222,6 +240,14 @@
         </div>
         <div id="watch-status" class="muted small"></div>
         <div class="muted small">Point your ScanSnap Home profile's <b>Save to</b> folder here. Imported files are removed from the folder; failures go to its <i>Failed</i> subfolder. Files placed in its <i>Import as-is</i> subfolder keep their names and skip analysis and AI.</div>
+      </fieldset>
+      <fieldset class="watch-box">
+        <legend>More watch folders (shares)</legend>
+        <div class="muted small">Import from other folders too, and tag what comes from each — e.g. everything saved to <i>Work</i> gets the tag <i>corporate</i>. They work like the inbox: imported files are removed, and each has its own <i>Import as-is</i> and <i>Failed</i> subfolders.</div>
+        <div id="watch-folders" class="watch-folders"></div>
+        <button type="button" class="btn subtle" id="watch-folder-add">Add folder</button>
+        <div class="muted small" id="watch-folders-help"></div>
+        <datalist id="share-suggestions"></datalist>
       </fieldset>
       <fieldset class="watch-box backup-box">
         <legend>Backup</legend>
@@ -335,6 +361,19 @@
       <div class="form-actions end"><button value="close" class="btn primary">Done</button></div>
     </form>
   </dialog>
+
+  <dialog id="bulk-dialog">
+    <form id="bulk-form" novalidate>
+      <h2 id="bulk-title"></h2>
+      <div id="bulk-fields"></div>
+      <div class="muted small" id="bulk-note"></div>
+      <div class="form-actions end">
+        <button type="button" class="btn subtle" id="bulk-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="bulk-apply">Apply</button>
+      </div>
+    </form>
+  </dialog>
+  <datalist id="tag-list"></datalist>
 
   <dialog id="password-dialog">
     <form id="password-form" novalidate>

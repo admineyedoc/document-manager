@@ -1,4 +1,5 @@
-"""Watch an inbox folder (e.g. a ScanSnap Home "save to" folder) and import new PDFs/images automatically.
+"""Watch the inbox folder (e.g. a ScanSnap Home "save to" folder), and any extra watch folders ("shares", each
+with a name and tags for what's saved there), and import new PDFs/images automatically.
 
 Polling rather than filesystem events: it is simple, works for network/cloud folders, and lets us wait until
 the scanner has finished writing a multi-page file (size + mtime unchanged for STABLE_SECONDS).
@@ -6,6 +7,7 @@ Imported files are removed from the inbox once their contents are stored (encryp
 to import go to <inbox>/Failed/. If the server stops in between, the file is still in the inbox and is simply
 imported again (recognized as the same document).
 """
+import json
 import logging
 import os
 import shutil
@@ -15,7 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, db, processor, vault
+from . import analyze, config, db, processor, vault
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +42,10 @@ def _is_system_dir(name: str) -> bool:
     return name.startswith(SYSTEM_DIR_PREFIXES) or name in SYSTEM_DIRS
 
 _status = {"running": False, "imported": 0, "duplicates": 0, "last_import": None, "last_error": None}
+_folder_status: dict[str, dict] = {}  # extra folder name -> counts like _status
 _seen: dict[str, tuple[tuple[int, float], float]] = {}  # path -> ((size, mtime), first time seen with that signature)
 _wake = threading.Event()
+MAX_FOLDERS = 20
 
 
 def settings() -> tuple[bool, Path]:
@@ -50,24 +54,103 @@ def settings() -> tuple[bool, Path]:
     return enabled, folder
 
 
+def extra_folders() -> list[dict]:
+    """Extra watch folders: [{name, path, tags, enabled}]."""
+    try:
+        return json.loads(db.get_setting("watch_folders") or "[]")
+    except ValueError:
+        return []
+
+
+def _active() -> list[tuple[Path, str | None, str | None, dict]]:
+    """(folder, name, tags, status dict) for every folder being watched; name None = the inbox."""
+    enabled, inbox = settings()
+    out = [(inbox, None, None, _status)] if enabled else []
+    for f in extra_folders():
+        if f.get("enabled", True):
+            st = _folder_status.setdefault(f["name"], {"imported": 0, "duplicates": 0, "last_import": None, "last_error": None})
+            out.append((Path(f["path"]), f["name"], f.get("tags") or None, st))
+    return out
+
+
+def _waiting(folder: Path) -> int:
+    try:
+        return sum(1 for _ in _candidates(folder)) if folder.is_dir() else 0
+    except OSError:
+        return 0
+
+
 def status() -> dict:
     enabled, folder = settings()
-    pending = 0
-    if enabled and folder.is_dir():
-        pending = sum(1 for _ in _candidates(folder))
-    return _status | {"enabled": enabled, "folder": str(folder), "exists": folder.is_dir(), "waiting": pending}
+    pending = _waiting(folder) if enabled else 0
+    folders = []
+    for f in extra_folders():
+        path = Path(f["path"])
+        on = f.get("enabled", True)
+        st = _folder_status.get(f["name"], {"imported": 0, "duplicates": 0, "last_import": None, "last_error": None})
+        folders.append(st | f | {"enabled": on, "exists": path.is_dir(), "waiting": _waiting(path) if on else 0})
+    try:
+        suggestions = sorted(str(p) for p in config.SHARES_DIR.iterdir() if p.is_dir() and not _is_system_dir(p.name))
+    except OSError:
+        suggestions = []
+    return _status | {"enabled": enabled, "folder": str(folder), "exists": folder.is_dir(), "waiting": pending,
+                      "folders": folders, "suggestions": suggestions, "shares_dir": str(config.SHARES_DIR)}
 
 
-def validate_folder(path: str) -> Path:
-    folder = Path(path).expanduser()
+def _check_path(folder: Path, what: str):
     if not folder.is_absolute():
-        raise ValueError("Watch folder must be an absolute path (e.g. /inbox)")
+        raise ValueError(f"{what} must be an absolute path (e.g. /inbox)")
     data = config.DATA_DIR.resolve()
     f = folder.resolve()
     if f == data or data in f.parents or f in data.parents:
-        raise ValueError("Watch folder can't be inside (or contain) the library's data folder")
+        raise ValueError(f"{what} can't be inside (or contain) the library's data folder")
+
+
+def _overlap(a: Path, b: Path) -> bool:
+    a, b = a.resolve(), b.resolve()
+    return a == b or a in b.parents or b in a.parents
+
+
+def validate_folder(path: str, others: list[dict] | None = None) -> Path:
+    """The scanner inbox (created if missing). others: the extra watch folders it must not overlap."""
+    folder = Path(path).expanduser()
+    _check_path(folder, "Watch folder")
+    for f in extra_folders() if others is None else others:
+        if _overlap(folder, Path(f["path"])):
+            raise ValueError(f"The inbox can't be (or be inside, or contain) the watch folder \u201c{f['name']}\u201d")
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def validate_folders(items: list[dict], inbox: Path | None = None) -> list[dict]:
+    """Check and tidy the extra watch folders from Settings. They must already exist: in Docker a folder that
+    isn't mounted would otherwise be created inside the container, and files saved there would be lost."""
+    if len(items) > MAX_FOLDERS:
+        raise ValueError(f"At most {MAX_FOLDERS} watch folders")
+    inbox = inbox or settings()[1]
+    out: list[dict] = []
+    for it in items:
+        name = " ".join(str(it.get("name") or "").split())
+        path = str(it.get("path") or "").strip()
+        if not name and not path:
+            continue
+        if not name or len(name) > 40:
+            raise ValueError("Each watch folder needs a name of up to 40 characters")
+        if any(o["name"].lower() == name.lower() for o in out):
+            raise ValueError(f"Two watch folders are named \u201c{name}\u201d")
+        folder = Path(path).expanduser()
+        _check_path(folder, f"The folder of \u201c{name}\u201d")
+        if not folder.is_dir():
+            raise ValueError(f"{folder} doesn't exist. In Docker, mount the NAS share there first "
+                             f"(e.g. /volume1/{name}:{config.SHARES_DIR / name} in the compose file) and restart.")
+        if _overlap(folder, inbox):
+            raise ValueError(f"\u201c{name}\u201d can't be (or be inside, or contain) the scanner inbox")
+        for o in out:
+            if _overlap(folder, Path(o["path"])):
+                raise ValueError(f"\u201c{name}\u201d and \u201c{o['name']}\u201d overlap")
+        out.append({"name": name, "path": str(folder), "tags": analyze.join_tags(str(it.get("tags") or "")),
+                    "enabled": bool(it.get("enabled", True))})
+    return out
 
 
 def wake():
@@ -93,14 +176,20 @@ def _loop():
     _status["running"] = True
     while True:
         try:
-            _scan()
-        except Exception as e:
-            msg = str(e)
-            if msg != _status["last_error"]:  # log each distinct problem once, not every few seconds
-                _, folder = settings()
-                detail = config.write_problem(folder, "the scanner inbox") if isinstance(e, PermissionError) else None
-                log.error("Watch folder scan failed: %s%s", msg, ("\n" + detail) if detail else "")
-            _status["last_error"] = msg
+            folders = _active()
+        except Exception:
+            log.exception("Watch folders: couldn't read the settings")
+            folders = []
+        for folder, name, tags, stats in folders:
+            try:
+                _scan(folder, name, tags, stats)
+            except Exception as e:
+                msg = str(e)
+                if msg != stats["last_error"]:  # log each distinct problem once, not every few seconds
+                    what = f"the watch folder \u201c{name}\u201d" if name else "the scanner inbox"
+                    detail = config.write_problem(folder, what) if isinstance(e, PermissionError) else None
+                    log.error("Scanning %s failed: %s%s", what, msg, ("\n" + detail) if detail else "")
+                stats["last_error"] = msg
         _wake.wait(POLL_SECONDS)
         _wake.clear()
 
@@ -115,11 +204,12 @@ def _candidates(folder: Path):
             yield Path(root) / name
 
 
-def _scan():
-    enabled, folder = settings()
-    if not enabled:
-        return
-    folder.mkdir(parents=True, exist_ok=True)
+def _scan(folder: Path, name: str | None = None, tags: str | None = None, stats: dict | None = None):
+    stats = _status if stats is None else stats
+    if name is None:
+        folder.mkdir(parents=True, exist_ok=True)
+    elif not folder.is_dir():  # an extra folder is never created: it's a mounted share that isn't there
+        raise FileNotFoundError(f"{folder} isn't there (is the share mounted?)")
     (folder / AS_IS_DIR).mkdir(exist_ok=True)
     now = time.time()
     present = set()
@@ -137,10 +227,10 @@ def _scan():
             continue
         if st.st_size == 0 or now - prev[1] < STABLE_SECONDS or now - st.st_mtime < STABLE_SECONDS:
             continue
-        _import(path, folder)
+        _import(path, folder, name, tags, stats)
         _seen.pop(key, None)
     for key in list(_seen):
-        if key not in present:
+        if key not in present and Path(key).is_relative_to(folder):
             del _seen[key]
     _prune_empty_dirs(folder)
 
@@ -181,17 +271,19 @@ def _prune_empty_dirs(folder: Path):
             log.debug("Watch folder: could not remove %s: %s", path, e)
 
 
-def _import(path: Path, folder: Path):
+def _import(path: Path, folder: Path, name: str | None = None, tags: str | None = None, stats: dict | None = None):
     """Store the file in the library (processor.ingest reads it, writes it encrypted, then deletes it here).
     Plaintext copies are never made in the library folder."""
+    stats = _status if stats is None else stats
+    where = f" ({name})" if name else ""
     try:
         mode = "asis" if AS_IS_DIR in path.relative_to(folder).parts else None
-        doc, dup = processor.ingest(path, path.name, mode)
-        _status["duplicates" if dup else "imported"] += 1
-        _status["last_import"] = {"file": path.name, "id": doc["id"], "duplicate": dup,
-                                  "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        _status["last_error"] = None
-        log.info("Watch folder: imported %s -> #%s%s%s", vault.shown(path.name), doc["id"],
+        doc, dup = processor.ingest(path, path.name, mode, folder_name=name, folder_tags=tags)
+        stats["duplicates" if dup else "imported"] += 1
+        stats["last_import"] = {"file": path.name, "id": doc["id"], "duplicate": dup,
+                             "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        stats["last_error"] = None
+        log.info("Watch folder%s: imported %s -> #%s%s%s", where, vault.shown(path.name), doc["id"],
                  " (duplicate)" if dup else "", " as-is" if mode else "")
     except Exception as e:
         failed = folder / FAILED_DIR
@@ -203,7 +295,6 @@ def _import(path: Path, folder: Path):
             if path.exists():
                 shutil.move(path, dest)
         except OSError:
-            log.exception("Watch folder: couldn't move %s to %s", vault.shown(path.name), failed)
-        _status["last_error"] = f"{path.name}: {e}"
-        log.exception("Watch folder: failed to import %s (moved to %s)", vault.shown(path.name), FAILED_DIR)
-
+            log.exception("Watch folder%s: couldn't move %s to %s", where, vault.shown(path.name), failed)
+        stats["last_error"] = f"{path.name}: {e}"
+        log.exception("Watch folder%s: failed to import %s (moved to %s)", where, vault.shown(path.name), FAILED_DIR)

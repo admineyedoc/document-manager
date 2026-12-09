@@ -29,6 +29,8 @@ AUTH_PASSWORD = os.environ.get("DM_PASSWORD") or None
 
 # Default scanner inbox (watch folder); can be changed in Settings. Docker uses /inbox.
 DEFAULT_WATCH_DIR = os.environ.get("DM_WATCH_DIR", str(BASE_DIR / "inbox"))  # Docker: /inbox
+# Where extra watch folders ("shares") are usually mounted; Settings suggests the folders it finds here.
+SHARES_DIR = Path(os.environ.get("DM_SHARES_DIR", "/shares"))
 
 # Default AI settings (editable at runtime from the Settings dialog)
 DEFAULT_AI_MODE = os.environ.get("DM_AI_MODE", "auto")  # off | auto | always

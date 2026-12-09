@@ -105,6 +105,14 @@ Subfolders inside `Scans` are scanned too. Once their files are imported, empty 
 minute's delay, so a scanner that has just created a folder isn't disturbed. A folder that still contains anything else, e.g. a `.txt` file, is left
 alone. Synology's own folders (`@eaDir` thumbnails, `#recycle`) and hidden folders are never imported or removed.
 
+## 5. More watch folders (optional)
+
+To import from other shares too, each with its own tags (e.g. everything saved to `Work` tagged `corporate`):
+1. Give the NAS user from `user:` read/write access to the share (**Control Panel → Shared Folder → Edit → Permissions**).
+2. Add a line under `volumes:` in the project's compose file, e.g. `- /volume1/Work:/shares/Work`, then
+   **Project → document-manager → Action → Build** (or stop and start the project).
+3. In ⚙ **Settings → More watch folders**, press **Add folder**. It suggests the mounted share; enter the tags and save.
+
 ## Updating
 
 `:latest` is the newest **release**. Releases are listed, with what changed, on the project's GitHub **Releases** page and in

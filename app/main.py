@@ -828,14 +828,16 @@ def list_documents(
     min_amount: Optional[float] = None, max_amount: Optional[float] = None,
     status: Optional[str] = None, review: bool = False, in_trash: bool = Query(False, alias="trash"),
     sort: str = Query("relevance"), limit: int = Query(50, le=500), offset: int = 0,
+    ids_only: bool = Query(False, alias="ids"),
 ):
+    """ids=true: just the ids of every match, unpaged ({"ids": [...]}), for "select all"."""
     if year:
         date_from, date_to = f"{year}-01-01", f"{year}-12-31"
     if sort == "relevance" and not q:
         sort = "date_desc"
     return db.search(q=q, doc_type=type, correspondent=correspondent, tag=tag, date_from=date_from,
                      date_to=date_to, min_amount=min_amount, max_amount=max_amount, status=status,
-                     needs_review=review, sort=sort, limit=limit, offset=offset, trash=in_trash)
+                     needs_review=review, sort=sort, limit=limit, offset=offset, trash=in_trash, ids_only=ids_only)
 
 
 @app.get("/api/documents/{doc_id}")
@@ -917,15 +919,12 @@ class DocUpdate(BaseModel):
     clear_amount: bool = False
 
 
-@app.patch("/api/documents/{doc_id}")
-def update_document(doc_id: int, body: DocUpdate):
-    doc = _doc_or_404(doc_id)
+def _apply_edit(doc: dict, data: dict, filename: str | None = None, auto_rename: bool = True) -> dict:
+    """Validate and save edits to a document's details (re-filing it under a new name when they change it).
+    Shared by the document form and bulk actions."""
     _not_in_trash(doc)
     if doc["status"] in ("queued", "processing"):
         raise HTTPException(409, "Document is still being processed")
-    data = body.model_dump(exclude_unset=True)
-    filename = data.pop("filename", None)
-    auto_rename = data.pop("auto_rename", True)
     if data.pop("clear_amount", False):
         data["amount"] = None
     if "doc_type" in data and data["doc_type"] not in analyze.TYPE_LABELS:
@@ -940,17 +939,97 @@ def update_document(doc_id: int, body: DocUpdate):
         if k in data and isinstance(data[k], str):
             data[k] = data[k].strip() or None
     if "tags" in data and data["tags"] is not None:
-        data["tags"] = ", ".join(dict.fromkeys(t.strip().lower() for t in data["tags"].split(",") if t.strip()))
+        data["tags"] = analyze.join_tags(data["tags"])
     merged = {**doc, **data}
     if filename:
         filename = Path(filename).name
     if filename or auto_rename:
-        data.update(processor.file_document(doc_id, processor.abs_path(doc), merged["doc_type"],
+        data.update(processor.file_document(doc["id"], processor.abs_path(doc), merged["doc_type"],
                                             merged["correspondent"], merged["doc_date"], merged["amount"],
                                             doc["ext"], filename=filename))
     data["needs_review"] = 0
-    db.update_document(doc_id, **data)
-    return db.get_document(doc_id, with_content=False)
+    db.update_document(doc["id"], **data)
+    return db.get_document(doc["id"], with_content=False)
+
+
+@app.patch("/api/documents/{doc_id}")
+def update_document(doc_id: int, body: DocUpdate):
+    doc = _doc_or_404(doc_id)
+    data = body.model_dump(exclude_unset=True)
+    filename = data.pop("filename", None)
+    auto_rename = data.pop("auto_rename", True)
+    return _apply_edit(doc, data, filename, auto_rename)
+
+
+class Bulk(BaseModel):
+    ids: list[int]
+    action: str
+    value: Optional[str] = None
+
+
+BULK_ACTIONS = {"add_tags", "remove_tags", "set_type", "set_correspondent", "reprocess", "trash", "restore",
+                "delete_forever"}
+
+
+@app.post("/api/documents/bulk")
+def bulk(body: Bulk):
+    """One action on many documents. Each is done on its own: documents it can't apply to (still processing,
+    in the trash, ...) are skipped and listed with the reason, and the rest go ahead."""
+    if body.action not in BULK_ACTIONS:
+        raise HTTPException(400, f"Unknown action. Valid: {', '.join(sorted(BULK_ACTIONS))}")
+    ids = list(dict.fromkeys(body.ids))
+    if not ids or len(ids) > 5000:
+        raise HTTPException(400, "Select between 1 and 5000 documents")
+    value = (body.value or "").strip()
+    tags = analyze.split_tags(value)
+    if body.action in ("add_tags", "remove_tags") and not tags:
+        raise HTTPException(400, "Enter at least one tag")
+    if body.action == "set_type" and value not in analyze.TYPE_LABELS:
+        raise HTTPException(400, f"Unknown type. Valid: {', '.join(analyze.TYPE_LABELS)}")
+    if body.action == "reprocess" and value == "ai" and not ai.credentials_available():
+        raise HTTPException(400, ai.NO_KEY)
+    done, skipped = 0, []
+    for doc_id in ids:
+        doc = db.get_document(doc_id, with_content=False)
+        try:
+            if not doc:
+                raise HTTPException(404, "Document not found")
+            if body.action == "add_tags":
+                _apply_edit(doc, {"tags": analyze.join_tags(doc["tags"], tags)}, auto_rename=False)
+            elif body.action == "remove_tags":
+                _apply_edit(doc, {"tags": analyze.join_tags([t for t in analyze.split_tags(doc["tags"]) if t not in tags])},
+                            auto_rename=False)
+            elif body.action in ("set_type", "set_correspondent"):
+                field = "doc_type" if body.action == "set_type" else "correspondent"
+                # as-is documents keep their names; others are renamed from their (new) details, as in the form
+                _apply_edit(doc, {field: value}, auto_rename=doc.get("import_mode") != "asis")
+            elif body.action == "reprocess":
+                _not_in_trash(doc)
+                if doc["status"] in ("queued", "processing"):
+                    raise HTTPException(409, "Already processing")
+                db.update_document(doc_id, status="queued")
+                processor.submit(doc_id, value if value in ("local", "ai", "asis") else None)
+            elif body.action == "trash":
+                if doc.get("deleted_at"):
+                    raise HTTPException(409, "Already in the trash")
+                trash.move_to_trash(doc_id)
+            elif body.action == "restore":
+                if not doc.get("deleted_at"):
+                    raise HTTPException(409, "Not in the trash")
+                trash.restore(doc_id)
+            elif body.action == "delete_forever":
+                if not doc.get("deleted_at"):
+                    raise HTTPException(409, "Move it to the trash first")
+                trash.delete_forever(doc_id)
+            done += 1
+        except HTTPException as e:
+            skipped.append({"id": doc_id, "reason": str(e.detail)})
+        except trash.TrashError as e:
+            skipped.append({"id": doc_id, "reason": str(e)})
+        except Exception as e:
+            log.exception("Bulk %s failed for document %s", body.action, doc_id)
+            skipped.append({"id": doc_id, "reason": str(e)})
+    return {"done": done, "skipped": skipped}
 
 
 @app.post("/api/documents/{doc_id}/reprocess")
@@ -1001,6 +1080,7 @@ class Settings(BaseModel):
     ai_model: Optional[str] = None
     watch_enabled: Optional[bool] = None
     watch_dir: Optional[str] = None
+    watch_folders: Optional[list[dict]] = None
     backup_enabled: Optional[bool] = None
     backup_time: Optional[str] = None
     backup_keep: Optional[int] = None
@@ -1052,18 +1132,25 @@ def put_settings(body: Settings):
         backup_values = backup.validate(body.backup_enabled, body.backup_time, body.backup_keep, body.backup_timezone)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    folders = inbox = None
+    try:
+        if body.watch_folders is not None:
+            new_inbox = Path(body.watch_dir.strip()).expanduser() if (body.watch_dir or "").strip() else None
+            folders = watcher.validate_folders(body.watch_folders, new_inbox)
+        if body.watch_dir is not None and body.watch_dir.strip():
+            inbox = watcher.validate_folder(body.watch_dir.strip(), folders)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    if inbox is not None:
+        db.set_setting("watch_dir", str(inbox))
+    if folders is not None:
+        db.set_setting("watch_folders", json.dumps(folders))
     if body.ai_mode is not None:
         if body.ai_mode not in ("off", "auto", "always"):
             raise HTTPException(400, "ai_mode must be off, auto or always")
         db.set_setting("ai_mode", body.ai_mode)
     if body.ai_model:
         db.set_setting("ai_model", body.ai_model.strip())
-    if body.watch_dir is not None and body.watch_dir.strip():
-        try:
-            folder = watcher.validate_folder(body.watch_dir.strip())
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, str(e))
-        db.set_setting("watch_dir", str(folder))
     if body.watch_enabled is not None:
         db.set_setting("watch_enabled", "1" if body.watch_enabled else "0")
     if body.list_fields is not None:

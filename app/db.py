@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS documents (
     deleted_at      TEXT,      -- when it was moved to the trash
     trashed_from    TEXT,      -- where it was before
     moving_from     TEXT,      -- set while a file moves (rename, trash, restore), so recover() can finish it
+    source          TEXT,      -- name of the watch folder ("share") it came from; NULL = inbox or upload
+    source_tags     TEXT,      -- that folder's tags (comma separated), kept through re-analysis
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
     -- Long text last: SQLite reads a row's columns in order, so any column stored after the full text
@@ -96,7 +98,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_doc ON ai_usage(doc_id);
 
 LIST_COLUMNS = ("id, original_name, stored_name, stored_path, ext, size, pages, title, doc_type, correspondent, "
                 "doc_date, amount, account, tags, summary, status, method, confidence, ocr_confidence, "
-                "ai_used, ai_reason, needs_review, error, import_mode, deleted_at, trashed_from, created_at, updated_at")
+                "ai_used, ai_reason, needs_review, error, import_mode, deleted_at, trashed_from, source, created_at, updated_at")
 
 
 def now() -> str:
@@ -184,7 +186,8 @@ def read():
 
 
 INDEX_DELETED = "CREATE INDEX IF NOT EXISTS idx_docs_deleted ON documents(deleted_at)"  # after the column exists
-SCHEMA_VERSION = 1  # PRAGMA user_version; 1 = content-last row layout, FTS prefix index, narrower update trigger
+SCHEMA_VERSION = 2  # PRAGMA user_version; 1 = content-last row layout, FTS prefix index, narrower update trigger;
+                    # 2 = source, source_tags (added by the table rebuild, so they stay before the long text)
 
 
 def init():
@@ -263,6 +266,7 @@ UPDATABLE = {
     "stored_name", "stored_path", "pages", "title", "doc_type", "correspondent", "doc_date", "amount",
     "account", "tags", "summary", "notes", "content", "status", "method", "confidence", "ocr_confidence",
     "ai_used", "ai_reason", "needs_review", "error", "import_mode", "deleted_at", "trashed_from", "moving_from",
+    "source", "source_tags",
 }
 
 
@@ -364,8 +368,9 @@ def fts_query(text: str) -> str | None:
 
 def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, date_to=None,
            min_amount=None, max_amount=None, status=None, needs_review=None,
-           sort="date_desc", limit=50, offset=0, trash=False) -> dict:
-    """trash=False: the library; trash=True: only documents in the trash."""
+           sort="date_desc", limit=50, offset=0, trash=False, ids_only=False) -> dict:
+    """trash=False: the library; trash=True: only documents in the trash.
+    ids_only: every matching id (no paging), for "select all"."""
     where, params = ["d.deleted_at IS NOT NULL" if trash else "d.deleted_at IS NULL"], []
     join = ""
     order = {
@@ -407,6 +412,9 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
 
     cols = ", ".join(f"d.{c.strip()}" for c in LIST_COLUMNS.split(","))
     wsql = "WHERE " + " AND ".join(where)
+    if ids_only:
+        with read() as c:
+            return {"ids": [r[0] for r in c.execute(f"SELECT d.id FROM documents d {join} {wsql} ORDER BY {order}", params)]}
     with read() as c:
         total = c.execute(f"SELECT COUNT(*) FROM documents d {join} {wsql}", params).fetchone()[0]
         rows = [dict(r) for r in c.execute(

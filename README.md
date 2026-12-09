@@ -176,6 +176,24 @@ The app watches the folder mounted at `/inbox` (`./inbox` with the compose file,
 ScanSnap Home setup: create a profile with **Save to** set to the inbox folder, **file format** PDF, and no linked
 application. The file name doesn't matter, because the app renames each file.
 
+## More watch folders (shares) with their own tags
+
+Besides the scanner inbox, the app can watch other folders, for example a `Work` share on the NAS. Every document
+saved to one gets that folder's tags on top of the ones it finds itself: everything from `Work` can be tagged
+`corporate`, while the scanner inbox adds none. Set them up in **Settings → More watch folders**: a name, the folder,
+and the tags.
+- **Mount the share first.** The app only sees folders mounted into the container. Mount each share under `/shares`
+  in the compose file, e.g. `- /volume1/Work:/shares/Work`, and restart. Settings then suggests it. A folder that
+  isn't there can't be saved, and if a share goes missing later, Settings shows **Folder missing** and the other
+  folders keep working.
+- **Works like the inbox:** files are imported once they stop changing and then removed, each folder gets its own
+  `Import as-is/` and `Failed/` subfolders, and subfolders are imported too.
+- **The tags stay:** re-analyzing a document keeps its folder's tags, and the document's details show which folder
+  it came from. A file that's already in the library gets the folder's tags added. To find everything from a
+  folder, filter by its tag.
+- Folders can't overlap each other, the inbox or the library. `DM_SHARES_DIR` changes where Settings looks for
+  mounted shares (default `/shares`).
+
 ## Importing documents that are already processed ("as-is")
 
 Use **Add documents ▾**, then **Import files as-is…** or **Import a folder as-is…**. You can also drop files on the **Import as-is**
@@ -245,6 +263,15 @@ In the trash you can **Restore** a document, with its details, or **Delete forev
 Documents are removed for good 30 days after they were deleted (`DM_TRASH_DAYS`). Adding a file that's in the trash again
 brings it back. Trashed files live in the library's `trash/` folder, so backups include them.
 
+## Changing several documents at once
+
+Press **Select** above the results, then tick documents (click or tap them; Shift-click selects a range). The bar
+at the bottom can **add or remove tags**, **set the type** or **sender** (files are renamed to match, except as-is
+imports), **re-analyze**, or **move to the trash**. In the trash it can **restore** or **delete forever**. The box
+in the bar ticks every loaded document, and then **Select all N** takes every match of the current search and
+filters. Documents an action can't apply to (still processing, say) are skipped, and the message says why.
+Changing the search clears the selection. **Done** or Esc leaves select mode.
+
 ## Searching
 
 The **− / +** buttons above the results change the row size: **list** (one line per document, no thumbnails),
@@ -294,6 +321,7 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | `DM_SECRET_KEY` | *(random, saved as `data/session.key`)* | signs session cookies; set it only to manage the key yourself |
 | `DM_PORT` | `8765` | port the app listens on (with host networking, directly on the host) |
 | `DM_WATCH_DIR` | `/inbox` | default scanner inbox |
+| `DM_SHARES_DIR` | `/shares` | where Settings looks for mounted shares to watch (see *More watch folders*) |
 | `DM_OCR_ENGINE` | `tesseract` | `none` turns local OCR off |
 | `DM_OCR_LANGS` | `eng+fra` | Tesseract languages; the image includes English and French |
 | `DM_AI_MODE` | `auto` | initial mode: `off`, `auto`, `always` |

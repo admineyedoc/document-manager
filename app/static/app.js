@@ -31,6 +31,8 @@ const state = {
   min_amount: "", max_amount: "", review: false, trash: false, trashDays: 30, sort: "date_desc", offset: 0,
   items: [], total: 0, types: {}, current: null,
   fields: {},  // which parts of each list row are shown (⚙ Settings → Document list); missing = shown
+  selecting: false, selected: new Set(), selKey: "", lastPicked: null,  // choosing several documents
+  allTags: [],
 };
 const show = (f) => state.fields[f] !== false;
 
@@ -145,6 +147,8 @@ async function search(append = false) {
     throw e;
   }
   if (seq !== searchSeq) return;
+  const key = params().toString();
+  if (key !== state.selKey) { state.selKey = key; state.selected.clear(); state.lastPicked = null; }
   state.total = data.total;
   state.items = append ? state.items.concat(data.items) : data.items;
   renderList();
@@ -171,6 +175,7 @@ function renderList() {
     list.innerHTML = state.items.map(docCard).join("");
   }
   $("#btn-more").hidden = state.items.length >= state.total;
+  renderBulkBar();
 }
 
 const ICON_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -208,7 +213,9 @@ function docCard(d) {
     show("added") ? `<span title="Date added">Added ${fmtDate(d.created_at.slice(0, 10))}</span>` : "",
     show("pages") && d.pages ? `<span>${d.pages} page${d.pages > 1 ? "s" : ""}</span>` : "",
   ].join("");
-  return `<article class="doc" data-id="${d.id}">
+  const picked = state.selected.has(d.id);
+  return `<article class="doc${picked ? " selected" : ""}" data-id="${d.id}">
+    <input type="checkbox" class="sel" tabindex="-1" aria-label="Select: ${title}"${picked ? " checked" : ""}>
     ${thumb}
     <div class="doc-main">
       <div class="doc-title">${title}</div>
@@ -250,6 +257,8 @@ function renderActiveFilters() {
 async function loadFacets() {
   const f = await api("/api/facets");
   const s = f.stats;
+  state.allTags = f.tags.map((t) => t.value);
+  $("#tag-list").innerHTML = state.allTags.map((t) => `<option value="${esc(t)}">`).join("");
   const u = f.ai_usage, m = u.this_month, all = u.all_time;
   $("#stats").innerHTML = `
     <div class="stat"><b>${s.total}</b><span>documents</span></div>
@@ -851,6 +860,7 @@ async function openDoc(id, silent = false) {
   // Status / provenance
   const facts = [];
   const methodLabel = { text: "Embedded text", ocr: "Local OCR", mixed: "Text + local OCR" };
+  if (d.source) facts.push(`From the “${esc(d.source)}” folder`);
   if (d.method) facts.push(methodLabel[d.method.replace("+ai", "")] + (d.method.endsWith("+ai") ? " + AI" : ""));
   if (d.ocr_confidence != null) facts.push(`OCR confidence ${Math.round(d.ocr_confidence * 100)}%`);
   if (d.confidence != null) facts.push(`Match confidence ${Math.round(d.confidence * 100)}%`);
@@ -988,6 +998,7 @@ async function openSettings() {
     li ? `last: ${esc(li.file)}` : "",
     w.last_error ? `<span class="bad">${esc(w.last_error)}</span>` : "",
   ].filter(Boolean).join(" · ");
+  renderWatchFolders(s.watch);
   $("#settings-status").innerHTML = `
     <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `✓ Local OCR: ${esc(s.ocr_engine)}` : "⚠ No local OCR engine — scanned documents need AI"}</div>
     <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic API key set" : "⚠ No Anthropic API key — add one under AI assistance above"}</div>
@@ -1017,20 +1028,28 @@ async function openSettings() {
 
 async function saveSettings(e) {
   if (e.submitter?.value !== "save") return;
+  e.preventDefault();  // stay open until saved, so a rejected folder path can be fixed without retyping
   const form = $("#settings-form");
   const list_fields = Object.fromEntries([...$("#list-fields").querySelectorAll("input[data-field]")]
     .map((c) => [c.dataset.field, c.checked]));
-  applyListFields(list_fields);
-  renderList();
-  api("/api/settings", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ai_mode: form.querySelector("input[name=ai_mode]:checked").value, ai_model: form.ai_model.value,
-      watch_enabled: form.watch_enabled.checked, watch_dir: form.watch_dir.value,
-      backup_enabled: form.backup_enabled.checked, backup_time: form.backup_time.value,
-      backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ, list_fields,
-    }),
-  }).then(() => toast("Settings saved"), (err) => { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 8000 }); });
+  const btn = $("#settings-save");
+  btn.disabled = true;
+  try {
+    await api("/api/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ai_mode: form.querySelector("input[name=ai_mode]:checked").value, ai_model: form.ai_model.value,
+        watch_enabled: form.watch_enabled.checked, watch_dir: form.watch_dir.value, watch_folders: watchFolderValues(),
+        backup_enabled: form.backup_enabled.checked, backup_time: form.backup_time.value,
+        backup_keep: +form.backup_keep.value, backup_timezone: BROWSER_TZ, list_fields,
+      }),
+    });
+    applyListFields(list_fields);
+    renderList();
+    $("#settings").close();
+    toast("Settings saved");
+  } catch (err) { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 10000 }); }
+  btn.disabled = false;
 }
 
 // ------------------------------------------------------------------ Anthropic API key
@@ -1277,6 +1296,198 @@ async function checkLibrary() {
   btn.disabled = false;
 }
 
+// ------------------------------------------------------------------ selecting several documents
+function setSelecting(on) {
+  state.selecting = on;
+  if (!on) { state.selected.clear(); state.lastPicked = null; }
+  $("#list").classList.toggle("selecting", on);
+  $("#btn-select").setAttribute("aria-pressed", on);
+  $("#btn-select").textContent = on ? "Cancel" : "Select";
+  syncSelection();
+}
+
+// Toggle one document; with Shift, everything between it and the last one picked takes its new state.
+function pick(id, range) {
+  const ids = state.items.map((d) => d.id);
+  const on = !state.selected.has(id);
+  const a = ids.indexOf(state.lastPicked), b = ids.indexOf(id);
+  const span = range && a >= 0 && b >= 0 ? ids.slice(Math.min(a, b), Math.max(a, b) + 1) : [id];
+  span.forEach((x) => on ? state.selected.add(x) : state.selected.delete(x));
+  state.lastPicked = id;
+  syncSelection();
+}
+
+function syncSelection() {  // update cards and bar without re-rendering the list
+  $$("#list .doc").forEach((c) => {
+    const on = state.selected.has(+c.dataset.id);
+    c.classList.toggle("selected", on);
+    c.querySelector(".sel").checked = on;
+  });
+  renderBulkBar();
+}
+
+function renderBulkBar() {
+  const bar = $("#bulk-bar"), n = state.selected.size;
+  bar.hidden = !state.selecting;
+  if (!state.selecting) return;
+  $("#bulk-count").textContent = `${n.toLocaleString()} selected`;
+  const loaded = state.items.length && state.items.every((d) => state.selected.has(d.id));
+  const all = $("#bulk-all");
+  all.checked = loaded;
+  all.indeterminate = n > 0 && !loaded;
+  const more = $("#bulk-all-matching");
+  more.hidden = !(loaded && state.total > state.items.length && n < state.total);
+  more.textContent = `Select all ${state.total.toLocaleString()}`;
+  $$("[data-lib]").forEach((b) => { b.hidden = state.trash; b.disabled = !n; });
+  $$("[data-trash]").forEach((b) => { b.hidden = !state.trash; b.disabled = !n; });
+}
+
+async function selectAllMatching() {
+  try {
+    const p = params(); p.delete("limit"); p.set("ids", "true");
+    (await api("/api/documents?" + p)).ids.forEach((id) => state.selected.add(id));
+    syncSelection();
+  } catch (e) { toast(esc(e.message), { error: true }); }
+}
+
+let bulkDialogDone = null;
+// Ask for what an action needs (a tag, a type, ...) in a small dialog; resolves to the value, or null if cancelled.
+function askBulk(title, fieldsHtml, note, read, apply = "Apply") {
+  const dlg = $("#bulk-dialog");
+  $("#bulk-title").textContent = title;
+  $("#bulk-fields").innerHTML = fieldsHtml;
+  $("#bulk-note").textContent = note;
+  $("#bulk-apply").textContent = apply;
+  return new Promise((resolve) => {
+    let value = null;
+    bulkDialogDone = () => {
+      const v = read();
+      if (v === "") return dlg.querySelector("input, select")?.focus();
+      value = v; dlg.close();
+    };
+    dlg.addEventListener("close", () => { bulkDialogDone = null; resolve(value); }, { once: true });
+    dlg.showModal();
+    dlg.querySelector("input, select")?.focus();
+  });
+}
+
+async function bulkAction(action) {
+  const ids = [...state.selected];
+  if (!ids.length) return;
+  const n = ids.length, docs = `${n.toLocaleString()} document${n === 1 ? "" : "s"}`;
+  const field = () => $("#bulk-fields").querySelector("input, select").value.trim();
+  let value = null;
+  if (action === "add_tags" || action === "remove_tags") {
+    let list = "tag-list";
+    if (action === "remove_tags") {  // suggest the tags the selected (loaded) documents have
+      const have = new Set(state.items.filter((d) => state.selected.has(d.id))
+        .flatMap((d) => (d.tags || "").split(",").map((t) => t.trim()).filter(Boolean)));
+      list = "bulk-tag-have";
+      value = await askBulk(`Remove tags from ${docs}`,
+        `<label>Tags <input autocomplete="off" list="${list}" placeholder="e.g. corporate"></label>
+         <datalist id="${list}">${[...have].map((t) => `<option value="${esc(t)}">`).join("")}</datalist>`,
+        "Separate several tags with commas.", field, "Remove");
+    } else {
+      value = await askBulk(`Add tags to ${docs}`,
+        `<label>Tags <input autocomplete="off" list="${list}" placeholder="e.g. corporate, 2026 taxes"></label>`,
+        "Separate several tags with commas. Tags the documents already have are kept.", field, "Add");
+    }
+  } else if (action === "set_type") {
+    value = await askBulk(`Set the type of ${docs}`,
+      `<label>Type <select>${Object.entries(state.types).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("")}</select></label>`,
+      "Their files are renamed to match, except documents imported as-is.", field, "Set type");
+  } else if (action === "set_correspondent") {
+    value = await askBulk(`Set the sender of ${docs}`,
+      `<label>Sender <input autocomplete="off" list="corr-list" placeholder="e.g. Chase"></label>`,
+      "Their files are renamed to match, except documents imported as-is.", field, "Set sender");
+  } else if (action === "reprocess") {
+    value = await askBulk(`Re-analyze ${docs}`,
+      `<label>How <select><option value="default">As in Settings (AI only when needed)</option>
+        <option value="local">On this server only, no AI</option><option value="ai">With AI</option></select></label>`,
+      "Their details are read again; changes you made to them are replaced. Tags from watch folders are kept.", field, "Re-analyze");
+  } else if (action === "trash") {
+    if (!confirm(`Move ${docs} to the trash? You can restore them for ${state.trashDays} days.`)) return;
+    value = "";
+  } else if (action === "delete_forever") {
+    if (!confirm(`Delete ${docs} forever? This can't be undone.`)) return;
+    value = "";
+  } else value = "";
+  if (value === null) return;
+  const bar = $("#bulk-bar");
+  bar.setAttribute("aria-busy", "true");
+  $$("#bulk-bar button").forEach((b) => (b.disabled = true));
+  try {
+    const r = await api("/api/documents/bulk", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action, value }),
+    });
+    const verb = { add_tags: "Tagged", remove_tags: "Updated", set_type: "Updated", set_correspondent: "Updated",
+      reprocess: "Re-analyzing", trash: "Moved to the trash:", restore: "Restored", delete_forever: "Deleted forever:" }[action];
+    let msg = `${verb} ${r.done.toLocaleString()} document${r.done === 1 ? "" : "s"}`;
+    if (r.skipped.length) {
+      const why = [...new Set(r.skipped.map((x) => x.reason))].slice(0, 2).join("; ");
+      msg += ` · ${r.skipped.length} skipped (${esc(why)})`;
+    }
+    toast(msg, { error: !r.done && r.skipped.length > 0, ttl: r.skipped.length ? 8000 : 4000 });
+    state.selected.clear();
+    await refresh();
+  } catch (e) { toast(esc(e.message), { error: true }); }
+  bar.removeAttribute("aria-busy");
+  $$("#bulk-bar button").forEach((b) => (b.disabled = false));
+  renderBulkBar();
+}
+
+// ------------------------------------------------------------------ extra watch folders (Settings)
+function folderStatus(f) {
+  const li = f.last_import;
+  return [
+    !f.enabled ? "Off" : f.exists ? '<span class="ok">✓ Watching</span>' : '<span class="bad">⚠ Folder missing — is the share mounted?</span>',
+    f.enabled && f.exists ? `${f.imported} imported since the app started` : "",
+    f.waiting ? `${f.waiting} waiting` : "",
+    li ? `last: ${esc(li.file)}` : "",
+    f.last_error && f.exists ? `<span class="bad">${esc(f.last_error)}</span>` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+function addWatchFolderRow(f = null, suggestions = []) {
+  const used = new Set(watchFolderValues().map((x) => x.path));
+  const path = f?.path ?? (suggestions.find((p) => !used.has(p)) || "");
+  const name = f?.name ?? (path ? path.replace(/\/+$/, "").split("/").pop() : "");
+  $("#watch-folders").insertAdjacentHTML("beforeend", `<div class="watch-folder">
+    <div class="watch-folder-row">
+      <label>Name <input data-k="name" maxlength="40" value="${esc(name)}" placeholder="Work"></label>
+      <label>Tags for its documents <input data-k="tags" value="${esc(f?.tags || "")}" placeholder="corporate" list="tag-list" autocomplete="off"></label>
+    </div>
+    <div class="watch-folder-row">
+      <label class="wide">Folder <input data-k="path" value="${esc(path)}" placeholder="/shares/Work" list="share-suggestions" spellcheck="false"></label>
+    </div>
+    <div class="watch-folder-foot">
+      <label class="check-row"><input type="checkbox" data-k="enabled"${f?.enabled === false ? "" : " checked"}> <span>Watch this folder</span></label>
+      <button type="button" class="btn subtle danger" data-remove>Remove</button>
+    </div>
+    ${f ? `<div class="muted small">${folderStatus(f)}</div>` : ""}
+  </div>`);
+  if (!f) $("#watch-folders .watch-folder:last-child [data-k=name]").focus();
+}
+
+function renderWatchFolders(w) {
+  $("#watch-folders").innerHTML = "";
+  (w.folders || []).forEach((f) => addWatchFolderRow(f));
+  const used = new Set((w.folders || []).map((f) => f.path));
+  const free = (w.suggestions || []).filter((p) => !used.has(p));
+  $("#share-suggestions").innerHTML = free.map((p) => `<option value="${esc(p)}">`).join("");
+  $("#watch-folder-add").dataset.suggestions = JSON.stringify(w.suggestions || []);
+  $("#watch-folders-help").innerHTML = free.length
+    ? `Found in ${esc(w.shares_dir)}: ${free.map((p) => esc(p.split("/").pop())).join(", ")}.`
+    : `To add a NAS share, mount it under ${esc(w.shares_dir)} in the compose file, e.g. <code>/volume1/Work:${esc(w.shares_dir)}/Work</code>, and restart the container.`;
+}
+
+function watchFolderValues() {
+  return [...$$("#watch-folders .watch-folder")].map((row) => {
+    const v = (k) => row.querySelector(`[data-k=${k}]`);
+    return { name: v("name").value.trim(), path: v("path").value.trim(), tags: v("tags").value.trim(), enabled: v("enabled").checked };
+  }).filter((f) => f.name || f.path);
+}
+
 // ------------------------------------------------------------------ wiring
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
@@ -1349,6 +1560,7 @@ function init() {
   $("#list").addEventListener("click", (e) => {
     const card = e.target.closest(".doc");
     if (!card) return;
+    if (state.selecting) { e.preventDefault(); return pick(+card.dataset.id, e.shiftKey); }
     if (e.target.closest(".doc-actions a")) return;  // open file: the link opens a new tab, keep the list as is
     if (e.target.closest("[data-delete]")) {
       deleteDoc(state.items.find((d) => d.id === +card.dataset.id));
@@ -1357,10 +1569,29 @@ function init() {
     if (e.target.closest("[data-restore]")) return restoreDoc(+card.dataset.id);
     openDoc(+card.dataset.id);
   });
+  $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
+  $("#bulk-done").addEventListener("click", () => setSelecting(false));
+  $("#bulk-all").addEventListener("change", (e) => {
+    state.items.forEach((d) => e.target.checked ? state.selected.add(d.id) : state.selected.delete(d.id));
+    if (!e.target.checked) state.selected.clear();
+    syncSelection();
+  });
+  $("#bulk-all-matching").addEventListener("click", selectAllMatching);
+  $$("[data-bulk]").forEach((b) => b.addEventListener("click", () => bulkAction(b.dataset.bulk)));
+  $("#bulk-form").addEventListener("submit", (e) => { e.preventDefault(); bulkDialogDone?.(); });
+  $("#bulk-cancel").addEventListener("click", () => $("#bulk-dialog").close());
+  $("#watch-folder-add").addEventListener("click", (e) => addWatchFolderRow(null, JSON.parse(e.currentTarget.dataset.suggestions || "[]")));
+  $("#watch-folders").addEventListener("click", (e) => { if (e.target.closest("[data-remove]")) e.target.closest(".watch-folder").remove(); });
+  $("#watch-folders").addEventListener("change", (e) => {  // a picked folder names itself, if not named yet
+    if (e.target.dataset.k !== "path") return;
+    const name = e.target.closest(".watch-folder").querySelector("[data-k=name]");
+    if (!name.value.trim()) name.value = e.target.value.replace(/\/+$/, "").split("/").pop();
+  });
   $("#d-close").addEventListener("click", closeDoc);
   $("#drawer-backdrop").addEventListener("click", closeDoc);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && state.current) closeDoc();
+    else if (e.key === "Escape" && state.selecting && !document.querySelector("dialog[open]")) setSelecting(false);
     if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
       e.preventDefault(); $("#q").focus();
     }

@@ -43,10 +43,13 @@ def thumb_path(doc_id: int) -> Path:
 
 # ----------------------------------------------------------------------------- ingest
 
-def ingest(source: Path | bytes, original_name: str, mode: str | None = None) -> tuple[dict, bool]:
+def ingest(source: Path | bytes, original_name: str, mode: str | None = None,
+           folder_name: str | None = None, folder_tags: str | None = None) -> tuple[dict, bool]:
     """Add a document: an uploaded file's bytes, or a file (e.g. in the scanner inbox), which is removed once its
     contents are safely (and, if the library is encrypted, encryptedly) stored in the library.
-    mode='asis' keeps it unchanged (no analysis/AI/renaming). Returns (document, is_duplicate)."""
+    mode='asis' keeps it unchanged (no analysis/AI/renaming). folder_name/folder_tags: the watch folder it came
+    from and that folder's tags, added to the document's own. Returns (document, is_duplicate)."""
+    folder_tags = analyze.join_tags(folder_tags) or None
     data = source if isinstance(source, bytes) else Path(source).read_bytes()
     sha = hashlib.sha256(data).hexdigest()
     ext = Path(original_name).suffix.lower()
@@ -55,16 +58,23 @@ def ingest(source: Path | bytes, original_name: str, mode: str | None = None) ->
     existing = db.get_by_hash(sha)
     if existing and existing["stored_path"] and abs_path(existing).exists():
         _consume(source)
+        if folder_tags and existing["status"] not in ("queued", "processing"):  # same file dropped in a share
+            db.update_document(existing["id"], tags=analyze.join_tags(existing["tags"], folder_tags),
+                               source_tags=analyze.join_tags(db.get_document(existing["id"])["source_tags"], folder_tags),
+                               **({} if existing.get("source") else {"source": folder_name}))
+            existing = db.get_document(existing["id"], with_content=False)
         if existing.get("deleted_at"):  # adding a document that's in the trash brings it back
             from . import trash
             existing = trash.restore(existing["id"])
         return existing, True
     if existing:  # known, but its file was lost (e.g. the server stopped mid-import): take this copy
         doc_id = existing["id"]
-        db.update_document(doc_id, status="queued", error=None, deleted_at=None, trashed_from=None)
+        db.update_document(doc_id, status="queued", error=None, deleted_at=None, trashed_from=None,
+                           **({"source": folder_name, "source_tags": folder_tags} if folder_tags or folder_name else {}))
     else:
         doc_id = db.insert_document(sha256=sha, original_name=original_name, ext=ext, size=len(data),
-                                    status="queued", import_mode="asis" if mode == "asis" else None)
+                                    status="queued", import_mode="asis" if mode == "asis" else None,
+                                    source=folder_name, source_tags=folder_tags)
     rel = Path("incoming") / f"{doc_id}{ext}"
     vault.write_bytes(disk(rel), data)
     db.update_document(doc_id, stored_path=str(rel), stored_name=original_name)
@@ -330,7 +340,7 @@ def process(doc_id: int, mode_override: str | None = None):
     review = int(confidence < config.MIN_ANALYSIS_CONFIDENCE or bool(error) or not content.strip())
     fields = dict(
         pages=ex.pages, title=a.title, doc_type=a.doc_type, correspondent=a.correspondent,
-        doc_date=a.doc_date, amount=a.amount, account=a.account, tags=", ".join(a.tags),
+        doc_date=a.doc_date, amount=a.amount, account=a.account, tags=analyze.join_tags(a.tags, doc.get("source_tags")),
         summary=summary, content=content, method=method, confidence=confidence,
         ocr_confidence=ex.ocr_confidence, ai_used=ai_used, ai_reason=ai_reason,
         needs_review=review, error=error,
@@ -383,6 +393,7 @@ def process_asis(doc_id: int, doc: dict, path: Path):
     fields = asis.build(path, doc["original_name"], ex.text, ex.first_page, db.known_correspondents())
     fields.update(pages=ex.pages, content=ex.text, method=ex.method, ocr_confidence=ex.ocr_confidence,
                   ai_used=0, ai_reason=None, error=None, import_mode="asis")
+    fields["tags"] = analyze.join_tags(fields.get("tags"), doc.get("source_tags"))
     fields.update(file_document(doc_id, path, fields["doc_type"], fields["correspondent"], fields["doc_date"],
                                 fields["amount"], doc["ext"], filename=doc["original_name"]))
     try:

@@ -476,3 +476,46 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .security-dialog pre.codes { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
   font-size: 13px; columns: 2; white-space: pre; user-select: all; }
 #token-value { columns: 1 !important; white-space: pre-wrap !important; word-break: break-all; }
+
+/* ---------- selecting several documents ---------- */
+.doc { position: relative; }
+.doc .sel { display: none; }
+.doc-list.selecting .doc { padding-left: 44px; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.bulk-bar, .bulk-bar * { -webkit-tap-highlight-color: transparent; }
+.doc-list.selecting .doc .sel { display: block; position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+  width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.doc-list.selecting .doc-actions { display: none; }
+.doc-list.selecting .doc.selected { border-color: var(--accent); background: var(--accent-soft); }
+#btn-select[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.results:has(.bulk-bar:not([hidden])) { padding-bottom: 120px; }  /* room to scroll the last rows above the bar */
+.bulk-bar { position: fixed; z-index: 25; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom));
+  width: max-content; max-width: calc(100vw - 24px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 8px 10px 8px 14px; }
+.bulk-sel { display: flex; align-items: center; gap: 10px; }
+.bulk-all { display: flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.bulk-all input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bulk-actions .btn { padding: 6px 10px; }
+.bulk-actions .btn:disabled { opacity: .45; }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; white-space: nowrap; }
+.linklike:hover { text-decoration: underline; }
+#bulk-dialog { width: min(440px, 92vw); }
+#bulk-fields label { margin-bottom: 10px; }
+#bulk-fields input, #bulk-fields select { width: 100%; }
+@media (max-width: 860px) {
+  .doc-list.selecting .doc { padding-left: 40px; }
+  .doc-list.selecting .doc .sel { left: 12px; width: 20px; height: 20px; }
+  .bulk-bar { left: 8px; right: 8px; transform: none; width: auto; max-width: none; padding: 8px; }
+  .bulk-actions .btn { padding: 7px 9px; font-size: 13px; }
+}
+
+/* ---------- extra watch folders (Settings) ---------- */
+.watch-folders { display: grid; gap: 10px; margin: 8px 0; }
+.watch-folder { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+.watch-folder-row { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; }
+.watch-folder-row label { flex: 1 1 140px; min-width: 0; }
+.watch-folder-row label.wide { flex: 2 1 220px; }
+.watch-folder-row input { width: 100%; }
+.watch-folder-row input[data-k="path"] { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.watch-folder .check-row { margin: 0 !important; font-size: 13px !important; }
+.watch-folder-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }

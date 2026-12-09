@@ -11,6 +11,8 @@ services:
     volumes:
       - ${DM_LIBRARY:-./data}:/data            # database + filed documents
       - ${DM_INBOX:-./inbox}:/inbox            # scanner inbox (watch folder); "Import as-is" subfolder inside
+      # More watch folders, each tagged in Settings → More watch folders, e.g.:
+      # - ~/Work:/shares/Work
     environment:
       DM_HOST: ${DM_HOST:-127.0.0.1}           # this computer only; 0.0.0.0 to open it to your network (see README)
       DM_PORT: ${DM_PORT:-8765}

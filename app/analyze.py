@@ -349,6 +349,21 @@ def make_tags(doc_type: str, d: str | None, existing: list[str] | None = None) -
     return out
 
 
+def split_tags(tags: str | None) -> list[str]:
+    return [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
+
+
+def join_tags(*groups) -> str:
+    """Comma-separated tags from several lists or comma-separated strings: lower case, no repeats, in order."""
+    out: list[str] = []
+    for g in groups:
+        for t in split_tags(g) if isinstance(g, str) or g is None else g:
+            t = t.strip().lower()
+            if t and t not in out:
+                out.append(t)
+    return ", ".join(out)
+
+
 def analyze(text: str, first_page: str, known_correspondents: list[str]) -> Analysis:
     a = Analysis()
     if not text.strip():

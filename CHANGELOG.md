@@ -9,6 +9,25 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-09
+
+### Added
+- **More watch folders, each with its own tags.** Besides the scanner inbox, the app can watch other folders, e.g. a
+  `Work` share, and tag everything saved there (e.g. `corporate`). Set them up in **Settings → More watch folders**
+  after mounting each share under `/shares` (see the compose files). Folder tags are kept when a document is
+  re-analyzed, and its details show which folder it came from. A missing share is reported in Settings without
+  stopping the other folders.
+- **Select several documents and change them together.** **Select** above the results adds tick boxes (Shift-click
+  for a range, or select every match of the current search). Then add or remove tags, set the type or sender,
+  re-analyze, or move to the trash, or in the trash restore or delete forever. Documents an action can't apply to
+  are skipped, with the reason.
+
+### Changed
+- Settings stays open until it's saved, so a rejected value (e.g. a folder that doesn't exist) can be fixed without
+  typing everything again.
+- The first start after updating rebuilds the documents table once more, to add
+  the new fields without slowing search down. On a NAS this can take up to a minute for a large library.
+
 ## [2.7.2] - 2026-12-09
 
 ### Fixed
