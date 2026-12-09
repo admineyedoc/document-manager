@@ -519,3 +519,4 @@ dialog select { width: 100%; border: 1px solid var(--line); background: var(--pa
 .watch-folder-row input[data-k="path"] { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .watch-folder .check-row { margin: 0 !important; font-size: 13px !important; }
 .watch-folder-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.folder-list .filter-link { padding-left: 20px; }  /* watch folders: views within All documents */

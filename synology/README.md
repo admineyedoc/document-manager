@@ -107,11 +107,11 @@ alone. Synology's own folders (`@eaDir` thumbnails, `#recycle`) and hidden folde
 
 ## 5. More watch folders (optional)
 
-To import from other shares too, each with its own tags (e.g. everything saved to `Work` tagged `corporate`):
+To import from other shares too, each with its own view in the sidebar (e.g. **Work** under **All documents**):
 1. Give the NAS user from `user:` read/write access to the share (**Control Panel → Shared Folder → Edit → Permissions**).
 2. Add a line under `volumes:` in the project's compose file, e.g. `- /volume1/Work:/shares/Work`, then
    **Project → document-manager → Action → Build** (or stop and start the project).
-3. In ⚙ **Settings → More watch folders**, press **Add folder**. It suggests the mounted share; enter the tags and save.
+3. In ⚙ **Settings → More watch folders**, press **Add folder**. It suggests the mounted share; check the name and save.
 
 ## Updating
 

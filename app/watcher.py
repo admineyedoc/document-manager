@@ -1,5 +1,5 @@
 """Watch the inbox folder (e.g. a ScanSnap Home "save to" folder), and any extra watch folders ("shares", each
-with a name and tags for what's saved there), and import new PDFs/images automatically.
+with a name; its documents get their own view in the sidebar), and import new PDFs/images automatically.
 
 Polling rather than filesystem events: it is simple, works for network/cloud folders, and lets us wait until
 the scanner has finished writing a multi-page file (size + mtime unchanged for STABLE_SECONDS).
@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analyze, config, db, processor, vault
+from . import config, db, processor, vault
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def _active() -> list[tuple[Path, str | None, str | None, dict]]:
     for f in extra_folders():
         if f.get("enabled", True):
             st = _folder_status.setdefault(f["name"], {"imported": 0, "duplicates": 0, "last_import": None, "last_error": None})
-            out.append((Path(f["path"]), f["name"], f.get("tags") or None, st))
+            out.append((Path(f["path"]), f["name"], None, st))  # folders no longer tag their documents
     return out
 
 
@@ -148,8 +148,7 @@ def validate_folders(items: list[dict], inbox: Path | None = None) -> list[dict]
         for o in out:
             if _overlap(folder, Path(o["path"])):
                 raise ValueError(f"\u201c{name}\u201d and \u201c{o['name']}\u201d overlap")
-        out.append({"name": name, "path": str(folder), "tags": analyze.join_tags(str(it.get("tags") or "")),
-                    "enabled": bool(it.get("enabled", True))})
+        out.append({"name": name, "path": str(folder), "enabled": bool(it.get("enabled", True))})
     return out
 
 

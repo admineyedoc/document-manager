@@ -827,6 +827,7 @@ def list_documents(
     date_from: Optional[str] = None, date_to: Optional[str] = None,
     min_amount: Optional[float] = None, max_amount: Optional[float] = None,
     status: Optional[str] = None, review: bool = False, in_trash: bool = Query(False, alias="trash"),
+    source: Optional[str] = Query(None, alias="folder"),
     sort: str = Query("relevance"), limit: int = Query(50, le=500), offset: int = 0,
     ids_only: bool = Query(False, alias="ids"),
 ):
@@ -837,7 +838,8 @@ def list_documents(
         sort = "date_desc"
     return db.search(q=q, doc_type=type, correspondent=correspondent, tag=tag, date_from=date_from,
                      date_to=date_to, min_amount=min_amount, max_amount=max_amount, status=status,
-                     needs_review=review, sort=sort, limit=limit, offset=offset, trash=in_trash, ids_only=ids_only)
+                     needs_review=review, source=source, sort=sort, limit=limit, offset=offset, trash=in_trash,
+                     ids_only=ids_only)
 
 
 @app.get("/api/documents/{doc_id}")
@@ -894,7 +896,14 @@ def get_thumb(doc_id: int):
 
 @app.get("/api/facets")
 def facets():
-    return db.facets() | {"ai_usage": db.ai_usage_summary(), "trash_days": config.TRASH_DAYS}
+    f = db.facets()
+    # Sidebar views: each watch folder from Settings (even before its first document), then any folder that's
+    # gone from Settings but still has documents.
+    counts = f.pop("sources")
+    names = [w["name"] for w in watcher.extra_folders()]
+    names += sorted(n for n in counts if n not in names)
+    return f | {"folders": [{"value": n, "count": counts.get(n, 0)} for n in names],
+                "ai_usage": db.ai_usage_summary(), "trash_days": config.TRASH_DAYS}
 
 
 @app.get("/api/usage")
@@ -1144,6 +1153,11 @@ def put_settings(body: Settings):
     if inbox is not None:
         db.set_setting("watch_dir", str(inbox))
     if folders is not None:
+        before = {f["path"]: f["name"] for f in watcher.extra_folders()}
+        for f in folders:  # same folder, new name: its documents move to the new name's view
+            old = before.get(f["path"])
+            if old and old != f["name"] and not any(o["name"] == old for o in folders):
+                db.rename_source(old, f["name"])
         db.set_setting("watch_folders", json.dumps(folders))
     if body.ai_mode is not None:
         if body.ai_mode not in ("off", "auto", "always"):

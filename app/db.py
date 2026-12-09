@@ -340,6 +340,12 @@ def known_correspondents() -> list[str]:
             "AND correspondent != '' GROUP BY correspondent ORDER BY n DESC")]
 
 
+def rename_source(old: str, new: str):
+    """A watch folder was renamed in Settings: its documents follow it."""
+    with tx() as c:
+        c.execute("UPDATE documents SET source=? WHERE source=?", (new, old))
+
+
 def name_taken(stored_path: str, exclude_id: int | None = None) -> bool:
     with tx() as c:
         r = c.execute("SELECT id FROM documents WHERE stored_path=? AND id IS NOT ?",
@@ -367,7 +373,7 @@ def fts_query(text: str) -> str | None:
 
 
 def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, date_to=None,
-           min_amount=None, max_amount=None, status=None, needs_review=None,
+           min_amount=None, max_amount=None, status=None, needs_review=None, source=None,
            sort="date_desc", limit=50, offset=0, trash=False, ids_only=False) -> dict:
     """trash=False: the library; trash=True: only documents in the trash.
     ids_only: every matching id (no paging), for "select all"."""
@@ -409,6 +415,8 @@ def search(q=None, doc_type=None, correspondent=None, tag=None, date_from=None, 
         where.append("d.status = ?"); params.append(status)
     if needs_review:
         where.append("d.needs_review = 1")
+    if source:
+        where.append("d.source = ?"); params.append(source)
 
     cols = ", ".join(f"d.{c.strip()}" for c in LIST_COLUMNS.split(","))
     wsql = "WHERE " + " AND ".join(where)
@@ -444,6 +452,8 @@ def facets() -> dict:
         years = [dict(r) for r in c.execute(
             "SELECT substr(doc_date,1,4) AS value, COUNT(*) AS count FROM documents WHERE doc_date IS NOT NULL AND deleted_at IS NULL "
             "GROUP BY value ORDER BY value DESC")]
+        sources = {r["source"]: r["n"] for r in c.execute(
+            "SELECT source, COUNT(*) AS n FROM documents WHERE source IS NOT NULL AND deleted_at IS NULL GROUP BY source")}
         tag_counts: dict[str, int] = {}
         for r in c.execute("SELECT tags FROM documents WHERE tags IS NOT NULL AND tags != '' AND deleted_at IS NULL"):
             for t in {t.strip().lower() for t in r["tags"].split(",") if t.strip()}:
@@ -454,7 +464,7 @@ def facets() -> dict:
             "SUM(ai_used) AS ai, SUM(deleted_at IS NOT NULL) AS trash FROM documents"
         ).fetchone())
     tags = sorted(({"value": k, "count": v} for k, v in tag_counts.items()), key=lambda x: (-x["count"], x["value"]))
-    return {"types": types, "correspondents": corrs, "years": years, "tags": tags[:100],
+    return {"types": types, "correspondents": corrs, "years": years, "tags": tags[:100], "sources": sources,
             "stats": {k: (v or 0) for k, v in stats.items()}}
 
 

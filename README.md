@@ -176,21 +176,21 @@ The app watches the folder mounted at `/inbox` (`./inbox` with the compose file,
 ScanSnap Home setup: create a profile with **Save to** set to the inbox folder, **file format** PDF, and no linked
 application. The file name doesn't matter, because the app renames each file.
 
-## More watch folders (shares) with their own tags
+## More watch folders (shares), each with its own view
 
-Besides the scanner inbox, the app can watch other folders, for example a `Work` share on the NAS. Every document
-saved to one gets that folder's tags on top of the ones it finds itself: everything from `Work` can be tagged
-`corporate`, while the scanner inbox adds none. Set them up in **Settings → More watch folders**: a name, the folder,
-and the tags.
+Besides the scanner inbox, the app can watch other folders, for example a `Work` share on the NAS. Each one gets its
+own entry in the sidebar, under **All documents**: choosing **Work** shows only what was saved to that folder, and
+search, **Needs review**, **Trash** and the other filters work within it. **All documents** still shows everything.
+Set them up in **Settings → More watch folders**: a name for the sidebar, and the folder.
 - **Mount the share first.** The app only sees folders mounted into the container. Mount each share under `/shares`
   in the compose file, e.g. `- /volume1/Work:/shares/Work`, and restart. Settings then suggests it. A folder that
   isn't there can't be saved, and if a share goes missing later, Settings shows **Folder missing** and the other
   folders keep working.
 - **Works like the inbox:** files are imported once they stop changing and then removed, each folder gets its own
   `Import as-is/` and `Failed/` subfolders, and subfolders are imported too.
-- **The tags stay:** re-analyzing a document keeps its folder's tags, and the document's details show which folder
-  it came from. A file that's already in the library gets the folder's tags added. To find everything from a
-  folder, filter by its tag.
+- A document's details show which folder it came from. Renaming a folder in Settings takes its documents along. A
+  file that's already in the library joins the folder it's saved to, unless it's already in another one. Removing a
+  folder from Settings stops watching it; its documents keep their view until they're deleted.
 - Folders can't overlap each other, the inbox or the library. `DM_SHARES_DIR` changes where Settings looks for
   mounted shares (default `/shares`).
 

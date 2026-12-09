@@ -27,7 +27,7 @@ function usageTable(u) {
 }
 
 const state = {
-  q: "", type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "",
+  q: "", folder: "", type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "",
   min_amount: "", max_amount: "", review: false, trash: false, trashDays: 30, sort: "date_desc", offset: 0,
   items: [], total: 0, types: {}, current: null,
   fields: {},  // which parts of each list row are shown (⚙ Settings → Document list); missing = shown
@@ -121,7 +121,7 @@ function toast(msg, { error = false, spin = false, ttl = 4000 } = {}) {
 // ------------------------------------------------------------------ search
 function params(extra = {}) {
   const p = new URLSearchParams();
-  for (const k of ["q", "type", "correspondent", "tag", "year", "date_from", "date_to", "min_amount", "max_amount", "sort"])
+  for (const k of ["q", "folder", "type", "correspondent", "tag", "year", "date_from", "date_to", "min_amount", "max_amount", "sort"])
     if (state[k] !== "" && state[k] != null) p.set(k, state[k]);
   if (state.review) p.set("review", "true");
   if (state.trash) { p.set("trash", "true"); if (!state.q) p.set("sort", "deleted"); }
@@ -158,7 +158,7 @@ async function search(append = false) {
 
 function renderList() {
   const list = $("#list");
-  const anyFilter = state.q || state.type || state.correspondent || state.tag || state.year || state.date_from ||
+  const anyFilter = state.q || state.folder || state.type || state.correspondent || state.tag || state.year || state.date_from ||
     state.date_to || state.min_amount || state.max_amount || state.review || state.trash;
   $("#empty").hidden = !!(state.items.length || anyFilter);
   $("#result-count").textContent = state.total || anyFilter
@@ -241,6 +241,7 @@ function docCard(d) {
 function renderActiveFilters() {
   const f = [];
   const add = (key, label) => f.push(`<button class="chip" data-clear="${key}">${esc(label)} ✕</button>`);
+  if (state.folder) add("folder", `Folder: ${state.folder}`);
   if (state.type) add("type", state.types[state.type] || state.type);
   if (state.correspondent) add("correspondent", state.correspondent);
   if (state.tag) add("tag", "#" + state.tag);
@@ -282,7 +283,11 @@ async function loadFacets() {
   sel.innerHTML = `<option value="">Any sender</option>` + f.correspondents.map((c) =>
     `<option value="${esc(c.value)}" ${state.correspondent === c.value ? "selected" : ""}>${esc(c.value)} (${c.count})</option>`).join("");
   $("#corr-list").innerHTML = f.correspondents.map((c) => `<option value="${esc(c.value)}">`).join("");
-  $$("[data-quick]").forEach((b) => b.classList.toggle("active", !!state[b.dataset.quick]));
+  $("#f-folders").innerHTML = (f.folders || []).map((x) =>
+    `<button class="filter-link ${state.folder === x.value ? "active" : ""}" data-folder="${esc(x.value)}">
+      <span>${esc(x.value)}</span><span class="count">${x.count || ""}</span></button>`).join("");
+  $$("[data-quick]").forEach((b) => b.classList.toggle("active",
+    b.dataset.quick === "all" ? !state.folder && !state.review && !state.trash : !!state[b.dataset.quick]));
 }
 
 function refresh() { return Promise.all([search(), loadFacets()]); }
@@ -1045,9 +1050,13 @@ async function saveSettings(e) {
       }),
     });
     applyListFields(list_fields);
-    renderList();
+    // the folder being viewed was renamed: keep viewing it under its new name
+    const was = (state.watchFolders || []).find((f) => f.name === state.folder);
+    const now = was && watchFolderValues().find((f) => f.path === was.path);
+    if (now && now.name !== state.folder) state.folder = now.name;
     $("#settings").close();
     toast("Settings saved");
+    refresh();
   } catch (err) { toast("Settings not saved: " + esc(err.message), { error: true, ttl: 10000 }); }
   btn.disabled = false;
 }
@@ -1404,7 +1413,7 @@ async function bulkAction(action) {
     value = await askBulk(`Re-analyze ${docs}`,
       `<label>How <select><option value="default">As in Settings (AI only when needed)</option>
         <option value="local">On this server only, no AI</option><option value="ai">With AI</option></select></label>`,
-      "Their details are read again; changes you made to them are replaced. Tags from watch folders are kept.", field, "Re-analyze");
+      "Their details are read again; changes you made to them are replaced.", field, "Re-analyze");
   } else if (action === "trash") {
     if (!confirm(`Move ${docs} to the trash? You can restore them for ${state.trashDays} days.`)) return;
     value = "";
@@ -1454,10 +1463,7 @@ function addWatchFolderRow(f = null, suggestions = []) {
   const name = f?.name ?? (path ? path.replace(/\/+$/, "").split("/").pop() : "");
   $("#watch-folders").insertAdjacentHTML("beforeend", `<div class="watch-folder">
     <div class="watch-folder-row">
-      <label>Name <input data-k="name" maxlength="40" value="${esc(name)}" placeholder="Work"></label>
-      <label>Tags for its documents <input data-k="tags" value="${esc(f?.tags || "")}" placeholder="corporate" list="tag-list" autocomplete="off"></label>
-    </div>
-    <div class="watch-folder-row">
+      <label>Name in the sidebar <input data-k="name" maxlength="40" value="${esc(name)}" placeholder="Work"></label>
       <label class="wide">Folder <input data-k="path" value="${esc(path)}" placeholder="/shares/Work" list="share-suggestions" spellcheck="false"></label>
     </div>
     <div class="watch-folder-foot">
@@ -1470,6 +1476,7 @@ function addWatchFolderRow(f = null, suggestions = []) {
 }
 
 function renderWatchFolders(w) {
+  state.watchFolders = w.folders || [];
   $("#watch-folders").innerHTML = "";
   (w.folders || []).forEach((f) => addWatchFolderRow(f));
   const used = new Set((w.folders || []).map((f) => f.path));
@@ -1484,7 +1491,7 @@ function renderWatchFolders(w) {
 function watchFolderValues() {
   return [...$$("#watch-folders .watch-folder")].map((row) => {
     const v = (k) => row.querySelector(`[data-k=${k}]`);
-    return { name: v("name").value.trim(), path: v("path").value.trim(), tags: v("tags").value.trim(), enabled: v("enabled").checked };
+    return { name: v("name").value.trim(), path: v("path").value.trim(), enabled: v("enabled").checked };
   }).filter((f) => f.name || f.path);
 }
 
@@ -1527,7 +1534,8 @@ function init() {
   $("#sidebar").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.type !== undefined) state.type = state.type === b.dataset.type ? "" : b.dataset.type;
+    if (b.dataset.folder !== undefined) state.folder = state.folder === b.dataset.folder ? "" : b.dataset.folder;
+    else if (b.dataset.type !== undefined) state.type = state.type === b.dataset.type ? "" : b.dataset.type;
     else if (b.dataset.year !== undefined) { state.year = state.year === b.dataset.year ? "" : b.dataset.year; state.date_from = state.date_to = ""; $("#f-from").value = $("#f-to").value = ""; }
     else if (b.dataset.tag !== undefined) state.tag = state.tag === b.dataset.tag ? "" : b.dataset.tag;
     else if (b.dataset.quick === "review") state.review = !state.review;
@@ -1658,7 +1666,7 @@ function init() {
 }
 
 function clearFilters() {
-  Object.assign(state, { type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "", min_amount: "", max_amount: "", review: false, trash: false });
+  Object.assign(state, { folder: "", type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "", min_amount: "", max_amount: "", review: false, trash: false });
   ["#f-from", "#f-to", "#f-min", "#f-max"].forEach((s) => ($(s).value = ""));
   refresh();
 }

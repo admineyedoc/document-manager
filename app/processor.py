@@ -58,10 +58,12 @@ def ingest(source: Path | bytes, original_name: str, mode: str | None = None,
     existing = db.get_by_hash(sha)
     if existing and existing["stored_path"] and abs_path(existing).exists():
         _consume(source)
-        if folder_tags and existing["status"] not in ("queued", "processing"):  # same file dropped in a share
+        if folder_name and not existing.get("source"):  # same file dropped in a watch folder: it joins that folder
+            db.update_document(existing["id"], source=folder_name)
+            existing = db.get_document(existing["id"], with_content=False)
+        if folder_tags and existing["status"] not in ("queued", "processing"):
             db.update_document(existing["id"], tags=analyze.join_tags(existing["tags"], folder_tags),
-                               source_tags=analyze.join_tags(db.get_document(existing["id"])["source_tags"], folder_tags),
-                               **({} if existing.get("source") else {"source": folder_name}))
+                               source_tags=analyze.join_tags(db.get_document(existing["id"])["source_tags"], folder_tags))
             existing = db.get_document(existing["id"], with_content=False)
         if existing.get("deleted_at"):  # adding a document that's in the trash brings it back
             from . import trash

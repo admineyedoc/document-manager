@@ -9,6 +9,15 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-09
+
+### Changed
+- **Watch folders get their own view in the sidebar instead of a tag.** Each folder from Settings → More watch
+  folders is listed under **All documents**, with its count; choosing it shows only what was saved there, and search,
+  Needs review, Trash and the other filters work within it. Folders no longer have tags. Documents already tagged
+  by a folder in 2.8.0 keep those tags; remove them with **Select → Remove tag** if you like. Renaming a folder in
+  Settings takes its documents along, and a file that's already in the library joins the folder it's saved to.
+
 ## [2.8.0] - 2026-12-09
 
 ### Added

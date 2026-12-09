@@ -52,6 +52,7 @@
 
       <section class="filter-group">
         <button class="filter-link" data-quick="all">All documents</button>
+        <div id="f-folders" class="facet-list folder-list"></div>
         <button class="filter-link" data-quick="review">Needs review <span class="count" id="review-count"></span></button>
         <button class="filter-link" data-quick="trash">Trash <span class="count" id="trash-count"></span></button>
       </section>
@@ -243,7 +244,7 @@
       </fieldset>
       <fieldset class="watch-box">
         <legend>More watch folders (shares)</legend>
-        <div class="muted small">Import from other folders too, and tag what comes from each — e.g. everything saved to <i>Work</i> gets the tag <i>corporate</i>. They work like the inbox: imported files are removed, and each has its own <i>Import as-is</i> and <i>Failed</i> subfolders.</div>
+        <div class="muted small">Import from other folders too, e.g. a <i>Work</i> share. Each gets its own view in the sidebar, under <i>All documents</i>. They work like the inbox: imported files are removed, and each has its own <i>Import as-is</i> and <i>Failed</i> subfolders.</div>
         <div id="watch-folders" class="watch-folders"></div>
         <button type="button" class="btn subtle" id="watch-folder-add">Add folder</button>
         <div class="muted small" id="watch-folders-help"></div>
