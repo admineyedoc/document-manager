@@ -1178,6 +1178,28 @@ def put_settings(body: Settings):
     return get_settings()
 
 
+@app.get("/api/folders")
+def browse_folders(path: Optional[str] = None):
+    """Subfolders of a folder on the mounted NAS, for the folder picker in Settings."""
+    try:
+        return watcher.browse(path)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+class NewFolder(BaseModel):
+    parent: str
+    name: str
+
+
+@app.post("/api/folders")
+def new_folder(body: NewFolder):
+    try:
+        return {"path": watcher.make_folder(body.parent, body.name)}
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
 class AIKey(BaseModel):
     api_key: str = ""
 

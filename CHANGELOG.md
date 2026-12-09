@@ -9,6 +9,18 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-09
+
+### Changed
+- **Watch folders are set up in the app only.** Mount the NAS once (`- /volume1:/nas`, now in the Synology compose
+  file) and add, change or remove watch folders in **Settings → More watch folders** without touching the compose
+  file or restarting: **Add folder…** opens a folder browser of the NAS, with **New folder**. The scanner inbox has a
+  **Browse…** button too. **Updating:** add the `- /volume1:/nas` line under `volumes:` once and rebuild. Folders
+  mounted one by one under `/shares` keep working.
+- The library can't be picked as a watch folder by another name: every overlap check (library, inbox, other folders)
+  now compares the folders on disk, so `/nas/docker/document-manager/data` is recognized as the library (`/data`)
+  and `/nas/Scans` as the inbox (`/inbox`). The folder browser greys out the library.
+
 ## [2.9.0] - 2026-12-09
 
 ### Changed

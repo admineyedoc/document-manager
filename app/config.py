@@ -29,7 +29,9 @@ AUTH_PASSWORD = os.environ.get("DM_PASSWORD") or None
 
 # Default scanner inbox (watch folder); can be changed in Settings. Docker uses /inbox.
 DEFAULT_WATCH_DIR = os.environ.get("DM_WATCH_DIR", str(BASE_DIR / "inbox"))  # Docker: /inbox
-# Where extra watch folders ("shares") are usually mounted; Settings suggests the folders it finds here.
+# The NAS volume, mounted once (e.g. /volume1:/nas): Settings browses it to pick the scanner inbox and watch folders.
+NAS_DIR = Path(os.environ.get("DM_NAS_DIR", "/nas"))
+# Where watch folders were mounted one by one before 2.10 (e.g. /volume1/Work:/shares/Work); still browsable.
 SHARES_DIR = Path(os.environ.get("DM_SHARES_DIR", "/shares"))
 
 # Default AI settings (editable at runtime from the Settings dialog)

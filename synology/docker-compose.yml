@@ -17,9 +17,8 @@ services:
     volumes:
       - /volume1/docker/document-manager/data:/data
       - /volume1/Scans:/inbox                # scanner inbox; "Import as-is" subfolder is created inside
-      # More watch folders: mount each share under /shares, then add it in Settings → More watch folders;
-      # it gets its own view in the sidebar. The NAS user above needs read/write access to it.
-      # - /volume1/Work:/shares/Work
+      - /volume1:/nas                        # the NAS, mounted once: Settings → Browse… picks watch folders here
+                                             # (only what the NAS user above may open is reachable)
     environment:
       DM_PORT: "8765"                        # change if another app on the NAS already uses 8765
       DM_AI_MODE: auto                       # off | auto | always

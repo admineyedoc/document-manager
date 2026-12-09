@@ -238,6 +238,7 @@
         <label class="check-row"><input type="checkbox" name="watch_enabled"> <span>Automatically import PDFs and images saved to this folder</span></label>
         <div class="watch-path">
           <input name="watch_dir" spellcheck="false" aria-label="Watch folder path">
+          <button type="button" class="btn subtle" id="watch-dir-browse" hidden>Browse…</button>
         </div>
         <div id="watch-status" class="muted small"></div>
         <div class="muted small">Point your ScanSnap Home profile's <b>Save to</b> folder here. Imported files are removed from the folder; failures go to its <i>Failed</i> subfolder. Files placed in its <i>Import as-is</i> subfolder keep their names and skip analysis and AI.</div>
@@ -246,9 +247,8 @@
         <legend>More watch folders (shares)</legend>
         <div class="muted small">Import from other folders too, e.g. a <i>Work</i> share. Each gets its own view in the sidebar, under <i>All documents</i>. They work like the inbox: imported files are removed, and each has its own <i>Import as-is</i> and <i>Failed</i> subfolders.</div>
         <div id="watch-folders" class="watch-folders"></div>
-        <button type="button" class="btn subtle" id="watch-folder-add">Add folder</button>
+        <button type="button" class="btn subtle" id="watch-folder-add">Add folder…</button>
         <div class="muted small" id="watch-folders-help"></div>
-        <datalist id="share-suggestions"></datalist>
       </fieldset>
       <fieldset class="watch-box backup-box">
         <legend>Backup</legend>
@@ -375,6 +375,23 @@
     </form>
   </dialog>
   <datalist id="tag-list"></datalist>
+
+  <dialog id="folder-picker" class="folder-picker">
+    <form id="fp-form" novalidate>
+      <h2 id="fp-title">Choose a folder</h2>
+      <nav class="fp-crumbs" id="fp-crumbs" aria-label="Folder path"></nav>
+      <ul class="fp-list" id="fp-list"></ul>
+      <div class="fp-new">
+        <input id="fp-new-name" placeholder="New folder name" autocomplete="off" aria-label="New folder name">
+        <button type="button" class="btn subtle" id="fp-new">New folder</button>
+      </div>
+      <div class="pw-error small" id="fp-error" role="alert" hidden></div>
+      <div class="form-actions end">
+        <button type="button" class="btn subtle" id="fp-cancel" autofocus>Cancel</button>
+        <button type="submit" class="btn primary" id="fp-choose">Choose this folder</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="password-dialog">
     <form id="password-form" novalidate>

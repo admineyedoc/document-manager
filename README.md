@@ -181,18 +181,21 @@ application. The file name doesn't matter, because the app renames each file.
 Besides the scanner inbox, the app can watch other folders, for example a `Work` share on the NAS. Each one gets its
 own entry in the sidebar, under **All documents**: choosing **Work** shows only what was saved to that folder, and
 search, **Needs review**, **Trash** and the other filters work within it. **All documents** still shows everything.
-Set them up in **Settings → More watch folders**: a name for the sidebar, and the folder.
-- **Mount the share first.** The app only sees folders mounted into the container. Mount each share under `/shares`
-  in the compose file, e.g. `- /volume1/Work:/shares/Work`, and restart. Settings then suggests it. A folder that
-  isn't there can't be saved, and if a share goes missing later, Settings shows **Folder missing** and the other
-  folders keep working.
+- **Mount the NAS once,** at `/nas`: the Synology compose file does this with `- /volume1:/nas`. After that, folders
+  are added, changed and removed in **Settings → More watch folders** only, with no compose changes or restarts:
+  **Add folder…** opens the NAS, where you pick a shared folder or a folder inside one (or make a **New folder**). The
+  scanner inbox has a **Browse…** button too. The app can only open what the container's user (`user:` in the
+  compose file) may open on the NAS. To expose less, mount a narrower folder at `/nas` instead.
+- **The library is protected:** the picker greys out the library's own folder and anything containing it, and the app
+  refuses any watch folder that is (or is inside, or contains) the library or the inbox. This compares the actual
+  folders, so `/nas/docker/document-manager/data` is recognized as the library even though the app calls it `/data`.
 - **Works like the inbox:** files are imported once they stop changing and then removed, each folder gets its own
-  `Import as-is/` and `Failed/` subfolders, and subfolders are imported too.
+  `Import as-is/` and `Failed/` subfolders, and subfolders are imported too. If a folder goes missing, Settings shows
+  **Folder missing** and the other folders keep working.
 - A document's details show which folder it came from. Renaming a folder in Settings takes its documents along. A
   file that's already in the library joins the folder it's saved to, unless it's already in another one. Removing a
   folder from Settings stops watching it; its documents keep their view until they're deleted.
-- Folders can't overlap each other, the inbox or the library. `DM_SHARES_DIR` changes where Settings looks for
-  mounted shares (default `/shares`).
+- Folders mounted one by one under `/shares` (as in 2.8–2.9) keep working, and can be browsed too.
 
 ## Importing documents that are already processed ("as-is")
 
@@ -321,7 +324,8 @@ that model's price is used. Your exact balance is in the Claude Console under Se
 | `DM_SECRET_KEY` | *(random, saved as `data/session.key`)* | signs session cookies; set it only to manage the key yourself |
 | `DM_PORT` | `8765` | port the app listens on (with host networking, directly on the host) |
 | `DM_WATCH_DIR` | `/inbox` | default scanner inbox |
-| `DM_SHARES_DIR` | `/shares` | where Settings looks for mounted shares to watch (see *More watch folders*) |
+| `DM_NAS_DIR` | `/nas` | where the NAS is mounted; Settings' folder picker browses it (see *More watch folders*) |
+| `DM_SHARES_DIR` | `/shares` | where watch folders were mounted one by one before 2.10; also browsable |
 | `DM_OCR_ENGINE` | `tesseract` | `none` turns local OCR off |
 | `DM_OCR_LANGS` | `eng+fra` | Tesseract languages; the image includes English and French |
 | `DM_AI_MODE` | `auto` | initial mode: `off`, `auto`, `always` |

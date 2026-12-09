@@ -107,11 +107,14 @@ alone. Synology's own folders (`@eaDir` thumbnails, `#recycle`) and hidden folde
 
 ## 5. More watch folders (optional)
 
-To import from other shares too, each with its own view in the sidebar (e.g. **Work** under **All documents**):
-1. Give the NAS user from `user:` read/write access to the share (**Control Panel → Shared Folder → Edit → Permissions**).
-2. Add a line under `volumes:` in the project's compose file, e.g. `- /volume1/Work:/shares/Work`, then
-   **Project → document-manager → Action → Build** (or stop and start the project).
-3. In ⚙ **Settings → More watch folders**, press **Add folder**. It suggests the mounted share; check the name and save.
+The compose file mounts the NAS once (`- /volume1:/nas`), so other shares are added from the app, with no compose
+changes: in ⚙ **Settings → More watch folders**, press **Add folder…**, open a share (or make a **New folder**), and
+press **Choose this folder**. Each one gets its own view in the sidebar, e.g. **Work** under **All documents**.
+- The app can open only the shares the NAS user from `user:` may open, so give that user read/write access to each
+  share it should watch (**Control Panel → Shared Folder → Edit → Permissions**). A share it can't open says so in
+  the picker.
+- Installed before 2.10? Add the `- /volume1:/nas` line under `volumes:` in the project's compose file once, then
+  **Build**. Shares you mounted one by one under `/shares` keep working.
 
 ## Updating
 

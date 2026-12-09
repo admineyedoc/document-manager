@@ -1445,6 +1445,67 @@ async function bulkAction(action) {
   renderBulkBar();
 }
 
+// ------------------------------------------------------------------ folder picker (the NAS, mounted at /nas)
+const picker = { here: null, done: null };
+
+function pickFolder(start, title) {
+  $("#fp-title").textContent = title;
+  $("#fp-new-name").value = "";
+  const dlg = $("#folder-picker");
+  return new Promise((resolve) => {
+    let chosen = null;
+    picker.done = (path) => { chosen = path; dlg.close(); };
+    dlg.addEventListener("close", () => { picker.done = null; resolve(chosen); }, { once: true });
+    dlg.showModal();
+    const inRoots = start && state.nasRoots.some((r) => start === r || start.startsWith(r + "/"));
+    openPickerFolder(inRoots ? start : null);
+  });
+}
+
+async function openPickerFolder(path) {
+  const err = $("#fp-error");
+  err.hidden = true;
+  let r;
+  try { r = await api("/api/folders" + (path ? `?path=${encodeURIComponent(path)}` : "")); }
+  catch (e) {
+    if (path) return openPickerFolder(null);  // e.g. a saved folder that's gone: start at the top
+    err.textContent = e.message; err.hidden = false; return;
+  }
+  picker.here = r;
+  // breadcrumbs: NAS root, then each folder below it
+  const root = r.path && r.roots.find((x) => r.path === x || r.path.startsWith(x + "/"));
+  const crumbs = [];
+  if (r.roots.length > 1) crumbs.push({ label: "NAS", path: "" });
+  if (root) {
+    crumbs.push({ label: r.roots.length > 1 ? root.split("/").pop() : "NAS", path: root, title: root });
+    let acc = root;
+    for (const part of r.path.slice(root.length).split("/").filter(Boolean)) { acc += "/" + part; crumbs.push({ label: part, path: acc }); }
+  }
+  $("#fp-crumbs").innerHTML = crumbs.map((c, i) => i === crumbs.length - 1
+    ? `<span aria-current="page">${esc(c.label)}</span>`
+    : `<button type="button" class="linklike" data-open="${esc(c.path)}"${c.title ? ` title="${esc(c.title)}"` : ""}>${esc(c.label)}</button>`).join('<span class="sep">/</span>');
+  $("#fp-list").innerHTML = (r.parent != null ? `<li><button type="button" class="fp-item up" data-open="${esc(r.parent)}">↑ Up</button></li>` : "")
+    + r.entries.map((d) => `<li><button type="button" class="fp-item${d.usable ? "" : " unusable"}" data-open="${esc(d.path)}"${d.note === "the library" ? " disabled" : ""}>
+        <span class="fp-name">📁 ${esc(d.name)}</span>${d.note ? `<span class="fp-note">${esc(d.note)}</span>` : ""}</button></li>`).join("")
+    + (!r.entries.length ? `<li class="muted small fp-empty">${r.error ? "" : "No subfolders"}</li>` : "");
+  if (r.error) { err.textContent = r.error; err.hidden = false; }
+  $(".fp-new").hidden = !r.path;
+  const choose = $("#fp-choose");
+  choose.disabled = !r.usable;
+  choose.title = r.usable ? "" : r.path ? `Can't watch this folder: it's ${r.note || "not allowed"}` : "Open a folder first";
+}
+
+async function newPickerFolder() {
+  const name = $("#fp-new-name").value.trim();
+  if (!name || !picker.here?.path) return $("#fp-new-name").focus();
+  try {
+    const r = await api("/api/folders", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parent: picker.here.path, name }) });
+    $("#fp-new-name").value = "";
+    openPickerFolder(r.path);
+  } catch (e) { $("#fp-error").textContent = e.message; $("#fp-error").hidden = false; }
+}
+
 // ------------------------------------------------------------------ extra watch folders (Settings)
 function folderStatus(f) {
   const li = f.last_import;
@@ -1457,14 +1518,14 @@ function folderStatus(f) {
   ].filter(Boolean).join(" · ");
 }
 
-function addWatchFolderRow(f = null, suggestions = []) {
-  const used = new Set(watchFolderValues().map((x) => x.path));
-  const path = f?.path ?? (suggestions.find((p) => !used.has(p)) || "");
+function addWatchFolderRow(f = null, picked = "") {
+  const path = f?.path ?? picked;
   const name = f?.name ?? (path ? path.replace(/\/+$/, "").split("/").pop() : "");
   $("#watch-folders").insertAdjacentHTML("beforeend", `<div class="watch-folder">
     <div class="watch-folder-row">
       <label>Name in the sidebar <input data-k="name" maxlength="40" value="${esc(name)}" placeholder="Work"></label>
-      <label class="wide">Folder <input data-k="path" value="${esc(path)}" placeholder="/shares/Work" list="share-suggestions" spellcheck="false"></label>
+      <label class="wide">Folder <input data-k="path" value="${esc(path)}" placeholder="/nas/Work" spellcheck="false"></label>
+      <button type="button" class="btn subtle" data-browse${state.nasRoots?.length ? "" : " hidden"}>Browse…</button>
     </div>
     <div class="watch-folder-foot">
       <label class="check-row"><input type="checkbox" data-k="enabled"${f?.enabled === false ? "" : " checked"}> <span>Watch this folder</span></label>
@@ -1477,15 +1538,13 @@ function addWatchFolderRow(f = null, suggestions = []) {
 
 function renderWatchFolders(w) {
   state.watchFolders = w.folders || [];
+  state.nasRoots = w.roots || [];
   $("#watch-folders").innerHTML = "";
   (w.folders || []).forEach((f) => addWatchFolderRow(f));
-  const used = new Set((w.folders || []).map((f) => f.path));
-  const free = (w.suggestions || []).filter((p) => !used.has(p));
-  $("#share-suggestions").innerHTML = free.map((p) => `<option value="${esc(p)}">`).join("");
-  $("#watch-folder-add").dataset.suggestions = JSON.stringify(w.suggestions || []);
-  $("#watch-folders-help").innerHTML = free.length
-    ? `Found in ${esc(w.shares_dir)}: ${free.map((p) => esc(p.split("/").pop())).join(", ")}.`
-    : `To add a NAS share, mount it under ${esc(w.shares_dir)} in the compose file, e.g. <code>/volume1/Work:${esc(w.shares_dir)}/Work</code>, and restart the container.`;
+  $("#watch-dir-browse").hidden = !state.nasRoots.length;
+  $("#watch-folders-help").innerHTML = state.nasRoots.length
+    ? "Add folder… opens the NAS, so you can pick any shared folder (or make a new one)."
+    : `To pick folders here, mount the NAS once in the compose file: <code>- /volume1:${esc(w.nas_dir)}</code>, then rebuild the container. After that, folders are added and changed here only.`;
 }
 
 function watchFolderValues() {
@@ -1588,8 +1647,33 @@ function init() {
   $$("[data-bulk]").forEach((b) => b.addEventListener("click", () => bulkAction(b.dataset.bulk)));
   $("#bulk-form").addEventListener("submit", (e) => { e.preventDefault(); bulkDialogDone?.(); });
   $("#bulk-cancel").addEventListener("click", () => $("#bulk-dialog").close());
-  $("#watch-folder-add").addEventListener("click", (e) => addWatchFolderRow(null, JSON.parse(e.currentTarget.dataset.suggestions || "[]")));
-  $("#watch-folders").addEventListener("click", (e) => { if (e.target.closest("[data-remove]")) e.target.closest(".watch-folder").remove(); });
+  $("#watch-folder-add").addEventListener("click", async () => {
+    if (!state.nasRoots?.length) return addWatchFolderRow();
+    const path = await pickFolder(null, "Choose a folder to watch");
+    if (path) addWatchFolderRow(null, path);
+  });
+  $("#watch-dir-browse").addEventListener("click", async () => {
+    const input = $("#settings-form").watch_dir;
+    const path = await pickFolder(input.value, "Choose the scanner inbox");
+    if (path) input.value = path;
+  });
+  $("#watch-folders").addEventListener("click", async (e) => {
+    const row = e.target.closest(".watch-folder");
+    if (e.target.closest("[data-remove]")) return row.remove();
+    if (e.target.closest("[data-browse]")) {
+      const input = row.querySelector("[data-k=path]");
+      const path = await pickFolder(input.value, "Choose a folder to watch");
+      if (path) { input.value = path; input.dispatchEvent(new Event("change", { bubbles: true })); }
+    }
+  });
+  $("#fp-cancel").addEventListener("click", () => $("#folder-picker").close());
+  $("#folder-picker").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-open]");
+    if (b && !b.disabled) openPickerFolder(b.dataset.open || null);
+  });
+  $("#fp-new").addEventListener("click", newPickerFolder);
+  $("#fp-new-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); newPickerFolder(); } });
+  $("#fp-form").addEventListener("submit", (e) => { e.preventDefault(); if (picker.here?.usable) picker.done(picker.here.path); });
   $("#watch-folders").addEventListener("change", (e) => {  // a picked folder names itself, if not named yet
     if (e.target.dataset.k !== "path") return;
     const name = e.target.closest(".watch-folder").querySelector("[data-k=name]");

@@ -89,26 +89,117 @@ def status() -> dict:
         on = f.get("enabled", True)
         st = _folder_status.get(f["name"], {"imported": 0, "duplicates": 0, "last_import": None, "last_error": None})
         folders.append(st | f | {"enabled": on, "exists": path.is_dir(), "waiting": _waiting(path) if on else 0})
-    try:
-        suggestions = sorted(str(p) for p in config.SHARES_DIR.iterdir() if p.is_dir() and not _is_system_dir(p.name))
-    except OSError:
-        suggestions = []
+    roots = browse_roots()
     return _status | {"enabled": enabled, "folder": str(folder), "exists": folder.is_dir(), "waiting": pending,
-                      "folders": folders, "suggestions": suggestions, "shares_dir": str(config.SHARES_DIR)}
+                      "folders": folders, "roots": [str(r) for r in roots], "nas_dir": str(config.NAS_DIR)}
+
+
+# ----------------------------------------------------------------------------- where folders may be
+
+def browse_roots() -> list[Path]:
+    """Folders Settings can browse: the NAS volume mounted at /nas (and /shares, where watch folders used to be
+    mounted one by one)."""
+    return [r for r in dict.fromkeys((config.NAS_DIR, config.SHARES_DIR)) if r.is_dir()]
+
+
+def _inside(a: Path, b: Path) -> bool:
+    """a is b or inside it. Compared by the folders on disk, not their names: with the NAS mounted at /nas,
+    /nas/docker/document-manager/data IS the library (/data), and /nas/Scans IS the inbox (/inbox)."""
+    a, b = Path(a).absolute(), Path(b).absolute()
+    if a == b or b in a.parents or a.resolve() == b.resolve() or b.resolve() in a.resolve().parents:
+        return True
+    try:
+        target = b.stat()
+    except OSError:
+        return False
+    for p in (a, *a.parents):
+        try:
+            st = p.stat()
+        except OSError:
+            continue  # not created yet
+        if (st.st_dev, st.st_ino) == (target.st_dev, target.st_ino):
+            return True
+    return False
+
+
+def _overlap(a: Path, b: Path) -> bool:
+    return _inside(a, b) or _inside(b, a)
 
 
 def _check_path(folder: Path, what: str):
     if not folder.is_absolute():
         raise ValueError(f"{what} must be an absolute path (e.g. /inbox)")
-    data = config.DATA_DIR.resolve()
-    f = folder.resolve()
-    if f == data or data in f.parents or f in data.parents:
-        raise ValueError(f"{what} can't be inside (or contain) the library's data folder")
+    if _overlap(folder, config.DATA_DIR):
+        raise ValueError(f"{what} can't be the library's own folder, or be inside it or contain it")
 
 
-def _overlap(a: Path, b: Path) -> bool:
-    a, b = a.resolve(), b.resolve()
-    return a == b or a in b.parents or b in a.parents
+def _within_roots(path: Path) -> Path | None:
+    p = path.resolve()
+    for r in browse_roots():
+        if p == r.resolve() or r.resolve() in p.parents:
+            return r
+    return None
+
+
+def _usable(folder: Path | None) -> dict:
+    """Whether a folder can be picked, and if not why; or what it already is."""
+    if folder is None:
+        return {"usable": False, "note": None}
+    if _inside(folder, config.DATA_DIR):
+        return {"usable": False, "note": "the library"}
+    if _inside(config.DATA_DIR, folder):
+        return {"usable": False, "note": "contains the library"}
+    _, inbox = settings()
+    if _inside(folder, inbox):
+        return {"usable": True, "note": "scanner inbox"}
+    for f in extra_folders():
+        if _inside(folder, Path(f["path"])):
+            return {"usable": True, "note": f"watched as “{f['name']}”"}
+    return {"usable": True, "note": None}
+
+
+def browse(path: str | None = None) -> dict:
+    """The subfolders of a folder on the mounted NAS, for the folder picker in Settings. Only inside the browse
+    roots; system folders (@eaDir, #recycle, hidden) are left out. Each says whether it can be watched."""
+    roots = browse_roots()
+    if not roots:
+        return {"roots": [], "nas_dir": str(config.NAS_DIR), "path": None, "parent": None, "entries": []}
+    here = Path(path) if path else (roots[0] if len(roots) == 1 else None)
+    if here is None:  # several roots and none chosen yet: list them
+        return {"roots": [str(r) for r in roots], "path": None, "parent": None, "error": None,
+                "entries": [{"name": str(r), "path": str(r), **_usable(r)} for r in roots], **_usable(None)}
+    root = _within_roots(here)
+    if root is None or not here.is_dir():
+        raise ValueError("That folder isn't on the mounted NAS")
+    here = here.resolve()
+    entries, error = [], None
+    try:
+        subdirs = sorted((d for d in here.iterdir() if not _is_system_dir(d.name) and d.is_dir()),
+                         key=lambda d: d.name.lower())[:1000]
+        entries = [{"name": d.name, "path": str(d), **_usable(d)} for d in subdirs]
+    except PermissionError:
+        error = "The app isn't allowed to open this folder (check the NAS user's permissions)."
+    if here != root.resolve():
+        parent = str(here.parent)
+    else:
+        parent = "" if len(roots) > 1 else None  # "" = the list of roots
+    return {"roots": [str(r) for r in roots], "path": str(here), "parent": parent,
+            "entries": entries, "error": error, **_usable(here)}
+
+
+def make_folder(parent: str, name: str) -> str:
+    """Create a subfolder on the mounted NAS (the folder picker's New folder)."""
+    name = name.strip()
+    if not name or "/" in name or "\\" in name or name in (".", "..") or _is_system_dir(name) or len(name) > 100:
+        raise ValueError("Enter a folder name without slashes, not starting with . @ or #")
+    base = Path(parent)
+    if _within_roots(base) is None or not base.is_dir():
+        raise ValueError("New folders can only be made on the mounted NAS")
+    if _inside(base, config.DATA_DIR):
+        raise ValueError("Not inside the library's own folder")
+    folder = base / name
+    folder.mkdir(exist_ok=True)
+    return str(folder)
 
 
 def validate_folder(path: str, others: list[dict] | None = None) -> Path:
@@ -141,8 +232,8 @@ def validate_folders(items: list[dict], inbox: Path | None = None) -> list[dict]
         folder = Path(path).expanduser()
         _check_path(folder, f"The folder of \u201c{name}\u201d")
         if not folder.is_dir():
-            raise ValueError(f"{folder} doesn't exist. In Docker, mount the NAS share there first "
-                             f"(e.g. /volume1/{name}:{config.SHARES_DIR / name} in the compose file) and restart.")
+            raise ValueError(f"The folder of \u201c{name}\u201d ({folder}) doesn't exist. Pick it with Browse "
+                             f"(the NAS needs to be mounted once at {config.NAS_DIR}, e.g. /volume1:{config.NAS_DIR}).")
         if _overlap(folder, inbox):
             raise ValueError(f"\u201c{name}\u201d can't be (or be inside, or contain) the scanner inbox")
         for o in out:
