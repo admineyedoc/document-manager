@@ -9,6 +9,13 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.13.2] - 2026-12-09
+
+### Fixed
+- **The list keeps its place after a change.** After *Load more*, moving, tagging or deleting a document further down
+  (or new documents arriving) reloaded only the first 50 and jumped back to the top. The list now reloads as many as
+  were shown and stays where it was. Changing the search, a filter or the view still starts at the top.
+
 ## [2.13.1] - 2026-12-09
 
 ### Fixed

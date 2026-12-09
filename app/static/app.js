@@ -5,7 +5,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => n == null ? "" : n.toLocaleString(undefined, { style: "currency", currency: "USD" });
 const fmtDate = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "No date";
-const PAGE = 50;
+const PAGE = 50, MAX_PAGE = 500;  // MAX_PAGE: the most /api/documents returns at once
 const usd = (n) => "$" + (n >= 1 || n === 0 ? (n || 0).toFixed(2) : n.toFixed(n < 0.01 ? 4 : 3));
 const ktok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
 function usageTooltip(u) {
@@ -143,15 +143,24 @@ async function search(append = false) {
   if (!append) state.offset = 0;
   searchAbort?.abort();  // a newer search replaces one still running: free the connection for it
   const ctl = searchAbort = new AbortController();
+  const key = params().toString();
+  // Same search as what's shown (after a move, edit, delete or new documents): reload as many as "Load more"
+  // had loaded, so the list keeps its length and the page doesn't jump back to the top. A new search starts over.
+  const want = !append && key === state.selKey ? Math.max(PAGE, state.items.length) : PAGE;
   let data;
   try {
-    data = await api("/api/documents?" + params({ offset: state.offset }), { signal: ctl.signal });
+    data = await api("/api/documents?" + params({ offset: state.offset, limit: Math.min(want, MAX_PAGE) }), { signal: ctl.signal });
+    while (data.items.length < Math.min(want, data.total)) {  // the server returns at most MAX_PAGE at a time
+      const more = await api("/api/documents?" + params({ offset: state.offset + data.items.length, limit: MAX_PAGE }),
+        { signal: ctl.signal });
+      if (!more.items.length) break;
+      data.items = data.items.concat(more.items.slice(0, want - data.items.length));
+    }
   } catch (e) {
     if (ctl.signal.aborted) return;
     throw e;
   }
   if (seq !== searchSeq) return;
-  const key = params().toString();
   if (key !== state.selKey) { state.selKey = key; state.selected.clear(); state.lastPicked = null; }
   state.total = data.total;
   state.items = append ? state.items.concat(data.items) : data.items;
