@@ -140,6 +140,19 @@ backup has run, you can delete the old versions if that matters to you.
   line and rebuild the project. You can't roll back to a version from before encryption (it can't read the encrypted
   library), unless you also restore the data folder from a backup made before the update.
 
+
+## Going back to an older version
+
+Change the image in the compose file from `:latest` to a version, e.g. `ghcr.io/admineyedoc/document-manager:2.11.0`,
+and **Build**. Press **Back up now** (⚙ Settings → Backup) first.
+- **Any 2.x version** works with the library; newer features (e.g. folders, before 2.8.0) are just missing until
+  you update again. Nothing is lost: what newer versions added stays in the library for when you come back.
+- **1.x versions** can't read an encrypted library: the container stops at start ("file is not a database"), without
+  changing anything. Put a 2.x image back.
+- From 2.13.0 on, a library records the oldest version that can still use it safely. If a future version ever changes
+  the library in a way older versions would get wrong, those older versions say so and don't open it, instead of
+  misreading it. Install the newer version again, or restore a backup made with the older one.
+
 ## Performance
 
 OCR runs on the NAS CPU. Expect a few seconds per scanned page on a Celeron/Atom, and faster on Ryzen models.

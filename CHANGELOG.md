@@ -9,6 +9,13 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+### Added
+- **Downgrade guard.** The library now records the oldest version that can still use it safely. If a future version
+  changes the library in a way older versions would get wrong, an older version shows a clear message (Install the
+  newer version again, or restore a backup) and doesn't open it, instead of misreading or damaging it. Changes that
+  older versions simply ignore, like every change so far, don't block going back: any 2.x version still works with a
+  library this version has used. See *Going back to an older version* in synology/README.md.
+
 ## [2.12.0] - 2026-12-09
 
 ### Added

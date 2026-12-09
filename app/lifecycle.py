@@ -97,6 +97,9 @@ def _open():
             backup.start()
             trash.start()
         _state["phase"] = "ready"
+    except db.TooNew as e:  # expected after a downgrade: a plain message, no traceback
+        log.error("Library not opened: %s", e)
+        _state.update(phase="error", error=str(e))
     except Exception as e:
         log.exception("Opening the library failed")
         _state.update(phase="error", error=str(e))

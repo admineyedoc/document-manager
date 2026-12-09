@@ -189,9 +189,43 @@ INDEX_DELETED = "CREATE INDEX IF NOT EXISTS idx_docs_deleted ON documents(delete
 SCHEMA_VERSION = 2  # PRAGMA user_version; 1 = content-last row layout, FTS prefix index, narrower update trigger;
                     # 2 = source, source_tags (added by the table rebuild, so they stay before the long text)
 
+# Downgrade guard. A library records the oldest database format whose code can still use it safely (setting
+# "schema_min_reader"); an older version refuses to open it instead of misreading or damaging it.
+# When a release changes the database:
+# - an addition older code simply ignores (a new column, table, index or setting): bump SCHEMA_VERSION only.
+#   Older versions keep working with the library, as every change up to format 2 did (tested back to 2.0.0).
+# - a change older code would get wrong (a column's meaning changes, data moves elsewhere, ...): bump SCHEMA_VERSION
+#   AND set MIN_READER to the new SCHEMA_VERSION, so versions before it refuse the library from then on.
+MIN_READER = 2
+
+
+class TooNew(RuntimeError):
+    """The library was last used by a newer version, in a format this version can't safely use."""
+
+
+def _check_not_too_new(c):
+    """Before anything is changed: refuse a library a newer version made incompatible."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone():
+        return  # a new library
+    row = c.execute("SELECT value FROM settings WHERE key='schema_min_reader'").fetchone()
+    need = int(row[0]) if row and str(row[0]).isdigit() else 0
+    if need > SCHEMA_VERSION:
+        have = c.execute("PRAGMA user_version").fetchone()[0]
+        raise TooNew(
+            f"This library was last opened by a newer version of Document Manager (database format {have}), which "
+            f"this older version (format {SCHEMA_VERSION}) can't use safely, so it wasn't opened and nothing was "
+            "changed. Install the newer version again (e.g. the :latest image), or restore a backup made with "
+            "this version")
+
 
 def init():
     with tx() as c:
+        _check_not_too_new(c)
+        newer = c.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION
+        if newer:
+            log.warning("This library was last used by a newer version of Document Manager (database format %s); "
+                        "it's compatible, so it opens, but that version's newer features aren't available here.",
+                        c.execute("PRAGMA user_version").fetchone()[0])
         c.executescript(SCHEMA)
         cols = {r["name"] for r in c.execute("PRAGMA table_info(documents)")}
         if "import_mode" not in cols:  # added after the first release
@@ -204,6 +238,9 @@ def init():
         c.execute(INDEX_DELETED)
         if c.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             _upgrade_layout(c)
+        if not newer:  # the newest version to use this library says which older ones still may
+            c.execute("INSERT INTO settings(key, value) VALUES('schema_min_reader', ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(MIN_READER),))
     with tx() as c:
         c.execute("PRAGMA optimize=0x10002")  # refresh query-planner statistics where they are missing or stale
 
