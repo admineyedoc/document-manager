@@ -9,6 +9,13 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-09
+
+### Added
+- **Move to folder** for selected documents: **Select**, tick documents, then **Move to folder** lists them under
+  another watch folder's view in the sidebar, or under none (**All documents** only). Their files stay where they are
+  in the library. The button appears once at least one watch folder is set up.
+
 ## [2.10.0] - 2026-12-09
 
 ### Changed

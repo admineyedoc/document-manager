@@ -270,7 +270,7 @@ brings it back. Trashed files live in the library's `trash/` folder, so backups 
 
 Press **Select** above the results, then tick documents (click or tap them; Shift-click selects a range). The bar
 at the bottom can **add or remove tags**, **set the type** or **sender** (files are renamed to match, except as-is
-imports), **re-analyze**, or **move to the trash**. In the trash it can **restore** or **delete forever**. The box
+imports), **move to folder** (which watch folder's sidebar view they're listed under), **re-analyze**, or **move to the trash**. In the trash it can **restore** or **delete forever**. The box
 in the bar ticks every loaded document, and then **Select all N** takes every match of the current search and
 filters. Documents an action can't apply to (still processing, say) are skipped, and the message says why.
 Changing the search clears the selection. **Done** or Esc leaves select mode.

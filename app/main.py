@@ -976,7 +976,7 @@ class Bulk(BaseModel):
     value: Optional[str] = None
 
 
-BULK_ACTIONS = {"add_tags", "remove_tags", "set_type", "set_correspondent", "reprocess", "trash", "restore",
+BULK_ACTIONS = {"add_tags", "remove_tags", "set_type", "set_correspondent", "set_folder", "reprocess", "trash", "restore",
                 "delete_forever"}
 
 
@@ -993,6 +993,8 @@ def bulk(body: Bulk):
     tags = analyze.split_tags(value)
     if body.action in ("add_tags", "remove_tags") and not tags:
         raise HTTPException(400, "Enter at least one tag")
+    if body.action == "set_folder" and value and value not in [f["value"] for f in facets()["folders"]]:
+        raise HTTPException(400, f"No folder named \u201c{value}\u201d")
     if body.action == "set_type" and value not in analyze.TYPE_LABELS:
         raise HTTPException(400, f"Unknown type. Valid: {', '.join(analyze.TYPE_LABELS)}")
     if body.action == "reprocess" and value == "ai" and not ai.credentials_available():
@@ -1012,6 +1014,10 @@ def bulk(body: Bulk):
                 field = "doc_type" if body.action == "set_type" else "correspondent"
                 # as-is documents keep their names; others are renamed from their (new) details, as in the form
                 _apply_edit(doc, {field: value}, auto_rename=doc.get("import_mode") != "asis")
+            elif body.action == "set_folder":
+                # Only which sidebar folder it's listed under: the file stays where it is in the library.
+                _not_in_trash(doc)
+                db.update_document(doc_id, source=value or None)
             elif body.action == "reprocess":
                 _not_in_trash(doc)
                 if doc["status"] in ("queued", "processing"):

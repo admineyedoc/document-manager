@@ -259,6 +259,8 @@ async function loadFacets() {
   const f = await api("/api/facets");
   const s = f.stats;
   state.allTags = f.tags.map((t) => t.value);
+  state.folders = (f.folders || []).map((x) => x.value);
+  renderBulkBar();
   $("#tag-list").innerHTML = state.allTags.map((t) => `<option value="${esc(t)}">`).join("");
   const u = f.ai_usage, m = u.this_month, all = u.all_time;
   $("#stats").innerHTML = `
@@ -1349,6 +1351,7 @@ function renderBulkBar() {
   more.textContent = `Select all ${state.total.toLocaleString()}`;
   $$("[data-lib]").forEach((b) => { b.hidden = state.trash; b.disabled = !n; });
   $$("[data-trash]").forEach((b) => { b.hidden = !state.trash; b.disabled = !n; });
+  $$("[data-needs-folders]").forEach((b) => { b.hidden = b.hidden || !state.folders?.length; });
 }
 
 async function selectAllMatching() {
@@ -1409,6 +1412,12 @@ async function bulkAction(action) {
     value = await askBulk(`Set the sender of ${docs}`,
       `<label>Sender <input autocomplete="off" list="corr-list" placeholder="e.g. Chase"></label>`,
       "Their files are renamed to match, except documents imported as-is.", field, "Set sender");
+  } else if (action === "set_folder") {
+    const opts = state.folders.filter((f) => f !== state.folder);
+    value = await askBulk(`Move ${docs} to a folder`,
+      `<label>Folder <select>${opts.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("")}
+        <option value="-">No folder (All documents only)</option></select></label>`,  // "-": askBulk treats "" as not entered
+      "Changes where they're listed in the sidebar. Their files stay where they are in the library.", field, "Move");
   } else if (action === "reprocess") {
     value = await askBulk(`Re-analyze ${docs}`,
       `<label>How <select><option value="default">As in Settings (AI only when needed)</option>
@@ -1426,10 +1435,11 @@ async function bulkAction(action) {
   bar.setAttribute("aria-busy", "true");
   $$("#bulk-bar button").forEach((b) => (b.disabled = true));
   try {
+    const sent = action === "set_folder" && value === "-" ? "" : value;
     const r = await api("/api/documents/bulk", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action, value }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action, value: sent }),
     });
-    const verb = { add_tags: "Tagged", remove_tags: "Updated", set_type: "Updated", set_correspondent: "Updated",
+    const verb = { add_tags: "Tagged", remove_tags: "Updated", set_type: "Updated", set_correspondent: "Updated", set_folder: "Moved",
       reprocess: "Re-analyzing", trash: "Moved to the trash:", restore: "Restored", delete_forever: "Deleted forever:" }[action];
     let msg = `${verb} ${r.done.toLocaleString()} document${r.done === 1 ? "" : "s"}`;
     if (r.skipped.length) {
