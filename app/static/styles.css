@@ -91,7 +91,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   top: var(--topbar-h, 63px); height: calc(100vh - var(--topbar-h, 63px)); }
 .results { padding: 16px 24px 40px; min-width: 0; }
 
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.stats { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 14px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .stat b { display: block; font-size: 18px; }
 .stat span { color: var(--muted); font-size: 12px; }
@@ -286,10 +286,6 @@ fieldset { min-width: 0; }  /* default min-content lets long paths widen the dia
 }
 
 /* ---------- AI usage ---------- */
-.stat-btn { text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.stat-btn:hover { border-color: var(--ai); }
-.stat-btn b { color: var(--ai); }
-.usage-line { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
 .usage-box { margin-top: 12px; }
 .usage-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .usage-table th { text-align: right; font-weight: 500; color: var(--muted); font-size: 11px; padding: 2px 4px; }

@@ -9,6 +9,12 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.13.4] - 2026-12-09
+
+### Changed
+- **AI cost is no longer on the main screen** ([#4](https://github.com/admineyedoc/document-manager/issues/4)). The sidebar
+  shows just the document count; AI usage and estimated cost are under **Settings → AI usage**.
+
 ## [2.13.3] - 2026-12-09
 
 ### Changed
