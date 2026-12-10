@@ -9,6 +9,11 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.13.3] - 2026-12-09
+
+### Changed
+- **Updated Python packages:** anthropic 2.17.0, FastAPI 0.165.2, and opentelemetry-api allowed up to 1.46.x.
+
 ## [2.13.2] - 2026-12-09
 
 ### Fixed
