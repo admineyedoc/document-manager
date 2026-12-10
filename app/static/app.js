@@ -8,11 +8,6 @@ const fmtDate = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString(undefine
 const PAGE = 50, MAX_PAGE = 500;  // MAX_PAGE: the most /api/documents returns at once
 const usd = (n) => "$" + (n >= 1 || n === 0 ? (n || 0).toFixed(2) : n.toFixed(n < 0.01 ? 4 : 3));
 const ktok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
-function usageTooltip(u) {
-  const m = u.this_month, a = u.all_time;
-  return `This month: ${m.calls} AI calls, ${ktok(m.input_tokens)} in / ${ktok(m.output_tokens)} out tokens\n` +
-    `All time: ${a.calls} calls, ${usd(a.cost_usd)}\nEstimated from list prices — see Settings for details.`;
-}
 function usageTable(u) {
   const row = (label, d) => `<tr><td>${label}</td><td>${d.calls}</td><td>${ktok(d.input_tokens)}</td><td>${ktok(d.output_tokens)}</td><td><b>${usd(d.cost_usd)}</b></td></tr>`;
   const models = u.by_model.map((m) => row(`<span class="muted">${esc(m.model)}</span>`, m)).join("");
@@ -280,12 +275,7 @@ async function loadFacets() {
   state.folders = (f.folders || []).map((x) => x.value);
   renderBulkBar();
   $("#tag-list").innerHTML = state.allTags.map((t) => `<option value="${esc(t)}">`).join("");
-  const u = f.ai_usage, m = u.this_month, all = u.all_time;
-  $("#stats").innerHTML = `
-    <div class="stat"><b>${s.total}</b><span>documents</span></div>
-    <button class="stat stat-btn" id="usage-card" title="${esc(usageTooltip(u))}">
-      <b>${usd(m.cost_usd)}</b><span>AI this month</span></button>
-    <div class="usage-line">${s.ai} doc${s.ai === 1 ? "" : "s"} used AI · ${usd(all.cost_usd)} all time</div>`;
+  $("#stats").innerHTML = `<div class="stat"><b>${s.total}</b><span>documents</span></div>`;
   $("#review-count").textContent = s.review || "";
   $("#trash-count").textContent = s.trash || "";
   state.trashDays = f.trash_days ?? state.trashDays;
@@ -1933,7 +1923,6 @@ function init() {
   });
 
   $("#btn-settings").addEventListener("click", openSettings);
-  $("#stats").addEventListener("click", (e) => { if (e.target.closest("#usage-card")) openSettings(); });
   $("#settings-form").addEventListener("submit", saveSettings);
   $("#sign-out").addEventListener("click", signOut);
   $("#change-password").addEventListener("click", openPasswordDialog);

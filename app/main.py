@@ -900,8 +900,7 @@ def get_thumb(doc_id: int):
 
 @app.get("/api/facets")
 def facets():
-    return db.facets() | {"folders": folders.listing(), "ai_usage": db.ai_usage_summary(),
-                          "trash_days": config.TRASH_DAYS}
+    return db.facets() | {"folders": folders.listing(), "trash_days": config.TRASH_DAYS}
 
 
 @app.get("/api/usage")
