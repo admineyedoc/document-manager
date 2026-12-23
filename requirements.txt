@@ -8,7 +8,7 @@ annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.8.0
     # via pydantic
-anthropic==2.17.0
+anthropic==2.23.0
     # via -r requirements.in
 anyio==4.16.0
     # via
@@ -29,7 +29,7 @@ cryptography==51.0.1
     #   webauthn
 docstring-parser==0.18.0
     # via anthropic
-fastapi==0.165.2
+fastapi==0.168.3
     # via -r requirements.in
 flatbuffers==25.12.19
     # via onnxruntime
@@ -59,7 +59,7 @@ onnxruntime==1.32.0
     # via pymupdf
 opencv-python-headless==5.1.0.95
     # via -r requirements.in
-opentelemetry-api==1.46.1
+opentelemetry-api==1.46.2
     # via
     #   -r requirements.in
     #   anthropic
@@ -93,16 +93,16 @@ pydantic==2.14.4
     #   fastapi
 pydantic-core==2.50.5
     # via pydantic
-pymupdf==2.2
+pymupdf==2.3
     # via
     #   -r requirements.in
     #   pymupdf-layout
     #   pymupdf4llm
-pymupdf-layout==2.2
+pymupdf-layout==2.3
     # via
     #   pymupdf
     #   pymupdf4llm
-pymupdf4llm==2.2
+pymupdf4llm==2.3
     # via
     #   pymupdf
     #   pymupdf-layout
@@ -110,7 +110,7 @@ pyopenssl==26.5.1
     # via webauthn
 pytesseract==0.3.13
     # via -r requirements.in
-python-multipart==0.0.34
+python-multipart==0.0.37
     # via -r requirements.in
 pyyaml==6.0.4
     # via pymupdf
@@ -143,7 +143,7 @@ typing-inspection==0.4.5
     #   pydantic
 tzdata==2026.6
     # via -r requirements.in
-uvicorn==0.55.0
+uvicorn==0.58.0
     # via -r requirements.in
-webauthn==3.0.1
+webauthn==3.1.0
     # via -r requirements.in
