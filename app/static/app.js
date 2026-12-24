@@ -166,6 +166,7 @@ async function search(append = false) {
 
 function renderList() {
   const list = $("#list");
+  const focused = document.activeElement?.closest?.("#list .doc")?.dataset.id;  // keep the keyboard's place
   const anyFilter = state.q || state.folder || state.type || state.correspondent || state.tag || state.year || state.date_from ||
     state.date_to || state.min_amount || state.max_amount || state.review || state.trash;
   $("#empty").hidden = !!(state.items.length || anyFilter);
@@ -184,10 +185,36 @@ function renderList() {
   } else if (!state.items.length && anyFilter) {
     list.innerHTML = `<div class="empty"><h2>No matches</h2><p>Try fewer words or clear some filters.</p></div>`;
   } else {
-    list.innerHTML = state.items.map(docCard).join("");
+    list.innerHTML = byMonth() ? monthGroups() : state.items.map(docCard).join("");
   }
+  list.classList.toggle("by-month", byMonth());
+  list.classList.toggle("searching", !!state.q);
+  $("#view-title").textContent = state.trash ? "Trash" : state.review ? "Needs review" : state.folder
+    || (state.q ? "All folders" : "All documents");
+  if (focused) list.querySelector(`.doc[data-id="${focused}"]`)?.focus({ preventScroll: true });
   $("#btn-more").hidden = state.items.length >= state.total;
   renderBulkBar();
+}
+
+// On wide screens a list in date order is grouped by month, and each row starts with its day.
+const byMonth = () => SPLIT.matches && show("date") && ["date_desc", "date_asc"].includes(state.sort) && !(state.trash && !state.q);
+
+function monthGroups() {
+  let month = null;
+  return state.items.map((d) => {
+    const m = (d.doc_date || "").slice(0, 7);
+    const head = m === month ? "" : `<h3 class="month">${m
+      ? new Date(m + "-01T00:00:00").toLocaleDateString(undefined, { year: "numeric", month: "long" }) : "No date"}</h3>`;
+    month = m;
+    return head + docCard(d);
+  }).join("");
+}
+
+function dayBlock(d) {
+  if (!d.doc_date) return `<div class="day" aria-hidden="true">–</div>`;
+  const date = new Date(d.doc_date + "T00:00:00");
+  return `<div class="day" title="${esc(fmtDate(d.doc_date))}"><b>${date.getDate()}</b><span>${
+    date.toLocaleDateString(undefined, { month: "short" })}</span></div>`;
 }
 
 const ICON_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -222,13 +249,14 @@ function docCard(d) {
   const sub = [
     show("type") ? `<span>${esc(typeLabel)}</span>` : "",
     show("sender") && d.correspondent ? `<span>${esc(d.correspondent)}</span>` : "",
-    show("date") ? `<span>${fmtDate(d.doc_date)}</span>` : "",
+    show("date") ? `<span class="sub-date">${fmtDate(d.doc_date)}</span>` : "",
     show("added") ? `<span title="Date added">Added ${fmtDate(d.created_at.slice(0, 10))}</span>` : "",
     show("pages") && d.pages ? `<span>${d.pages} page${d.pages > 1 ? "s" : ""}</span>` : "",
   ].join("");
-  const picked = state.selected.has(d.id);
-  return `<article class="doc${picked ? " selected" : ""}" data-id="${d.id}"${CAN_DRAG && !d.deleted_at ? ' draggable="true"' : ""}>
+  const picked = state.selected.has(d.id), current = state.current?.id === d.id;
+  return `<article class="doc${picked ? " selected" : ""}${current ? " current" : ""}" tabindex="0"${current ? ' aria-current="true"' : ""} data-id="${d.id}"${CAN_DRAG && !d.deleted_at ? ' draggable="true"' : ""}>
     <input type="checkbox" class="sel" tabindex="-1" aria-label="Select: ${title}"${picked ? " checked" : ""}>
+    ${byMonth() ? dayBlock(d) : ""}
     ${thumb}
     <div class="doc-main">
       <div class="doc-title">${title}</div>
@@ -843,9 +871,132 @@ function initScan() {
 }
 
 // ------------------------------------------------------------------ detail drawer
+// Wide screens show the open document beside the list (the "reader"); on others it slides over it.
+const SPLIT = matchMedia("(min-width: 1180px)");
+const readerClosed = () => { try { return localStorage.getItem("dm-reader") === "closed"; } catch (e) { return false; } };
+function rememberReader(open) { try { localStorage.setItem("dm-reader", open ? "open" : "closed"); } catch (e) { /* private mode */ } }
+
+function layoutReader() {
+  const open = !!state.current, split = open && SPLIT.matches;
+  const before = document.body.classList.contains("reading");
+  document.body.classList.toggle("reading", split);
+  $("#drawer-backdrop").hidden = !open || split;
+  $$("#list .doc").forEach((c) => {
+    const on = state.current?.id === +c.dataset.id;
+    c.classList.toggle("current", on);
+    if (on) c.setAttribute("aria-current", "true"); else c.removeAttribute("aria-current");
+  });
+  if (split && !before) $("#list .doc.current")?.scrollIntoView({ block: "nearest" });
+}
+
+// The details as first shown: tells whether something was typed, and which fields to send when saving.
+let shownDetails = null;
+const readDetails = () => {
+  const f = $("#d-form");
+  return Object.fromEntries(["title", "doc_type", "doc_date", "correspondent", "amount", "account", "tags", "summary", "notes"]
+    .map((k) => [k, f[k].value]));
+};
+const unsaved = () => !!state.current && !!shownDetails && JSON.stringify(readDetails()) !== JSON.stringify(shownDetails);
+const mayLeave = () => !unsaved() || confirm("Discard the changes you made to this document?");
+
+// With the reader open, show the first document of a view that was just chosen.
+function followList() {
+  if (!SPLIT.matches || readerClosed() || state.selecting || unsaved()) return;
+  if (state.current && state.items.some((d) => d.id === state.current.id)) return;
+  if (state.items.length) openDoc(state.items[0].id);
+  else closeDoc();
+}
+
+// Same rules as make_filename in app/analyze.py, to show the new name while typing. The server has the last word
+// (it adds a number if the name is taken).
+function newFileName(v, ext) {
+  const slug = (s) => (s.replace(/[^\p{L}\p{N}_\s&-]/gu, "").trim().replace(/[\s_]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "")) || "Unknown";
+  const parts = [v.doc_date || "undated", slug(v.correspondent.trim() || "Unknown"), slug(state.types[v.doc_type] || "Document")];
+  if (v.amount !== "" && ["invoice", "receipt", "utility_bill"].includes(v.doc_type)) parts.push((+v.amount).toFixed(2));
+  return parts.join("_") + (ext || "").toLowerCase();
+}
+
+function renderNewName() {
+  const d = state.current;
+  if (!d) return;
+  const v = readDetails();
+  const same = shownDetails && ["doc_date", "correspondent", "doc_type", "amount"].every((k) => v[k] === shownDetails[k]);
+  $("#d-newname").textContent = same || !$("#d-form").auto_rename.checked ? d.stored_name : newFileName(v, d.ext);
+}
+
+// Why a document is marked Review, in plain words, from what's known about it.
+function reviewReason(d) {
+  if (d.error) return "";
+  if (d.ocr_confidence != null && d.ocr_confidence < 0.6) return "The scan is hard to read.";
+  const missing = [!d.doc_date && "date", !d.correspondent && "sender"].filter(Boolean);
+  return missing.length ? `No ${missing.join(" or ")} was found.` : "Some of them are a best guess.";
+}
+
+// ------------------------------------------------------------------ highlighting where a detail was read
+const FIELD_NAMES = { doc_type: "type", doc_date: "date", correspondent: "sender", amount: "amount", account: "account number" };
+const HINT = "Select a field to see where it was read.";
+let places = { key: "", data: null };  // the last document's answer, as a promise
+let highlighted = "";
+
+function clearHighlight() {
+  highlighted = "";
+  $$("#d-preview .hit").forEach((h) => h.remove());
+  $("#d-found").textContent = SPLIT.matches && $("#d-preview .page") ? HINT : "";
+}
+
+async function highlight(name) {
+  const d = state.current;
+  if (!d || !SPLIT.matches || !FIELD_NAMES[name] || !$("#d-preview .page")) return clearHighlight();
+  if (highlighted === name) return;
+  clearHighlight();
+  highlighted = name;
+  const label = FIELD_NAMES[name], found = $("#d-found"), key = `${d.id}:${d.updated_at}`;
+  if (d[name] == null || d[name] === "") { found.textContent = `No ${label} was read from this document.`; return; }
+  if (places.key !== key) places = { key, data: api(`/api/documents/${d.id}/places`) };
+  found.textContent = "Looking for it on the page…";
+  let where;
+  try { where = (await places.data)[name]; } catch (e) { if (places.key === key) places.key = ""; }
+  if (state.current?.id !== d.id || highlighted !== name) return;  // moved on while waiting
+  const page = where && $$("#d-preview .page")[where.page];
+  if (!page) { found.textContent = `Couldn't point to the ${label} on the page.`; return; }
+  const hit = document.createElement("span"), [x, y, w, h] = where.box;
+  hit.className = "hit";
+  Object.assign(hit.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` });
+  page.append(hit);
+  const box = $("#d-preview"), top = hit.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  if (top < 0 || top > box.clientHeight - 40) box.scrollTop += top - box.clientHeight / 3;
+  found.textContent = d.pages > 1 ? `Highlighted on page ${where.page + 1} of ${d.pages}.` : "Highlighted on the page.";
+}
+
+function renderPreview(d) {
+  const pv = $("#d-preview"), url = `/api/documents/${d.id}/file`, v = encodeURIComponent(d.updated_at);
+  // Phones block a PDF inside the page (Android Chrome) or show only its first page (iPhone), and the browser's own
+  // viewer can't show highlights: use images of the pages, drawn on the server at this screen's resolution.
+  if (d.ext === ".pdf" && (SPLIT.matches || inlinePdfUnsupported())) {
+    const w = Math.min(2400, Math.max(200, Math.ceil((pv.clientWidth || innerWidth) * (window.devicePixelRatio || 1) / 200) * 200));
+    pv.innerHTML = `<div class="pages">${Array.from({ length: d.pages || 1 }, (_, i) =>
+      `<div class="page"><img src="/api/documents/${d.id}/page/${i}?w=${w}&v=${v}" alt="Page ${i + 1}" loading="${i < 2 ? "eager" : "lazy"}"></div>`).join("")}</div>`;
+  } else {
+    pv.innerHTML = d.ext === ".pdf" ? `<iframe src="${url}#view=FitH" title="Preview"></iframe>`
+      : `<div class="pages"><div class="page photo"><img src="${url}" alt="Document preview"></div></div>`;
+  }
+  pv.scrollTop = 0;
+  clearHighlight();
+}
+
+function setZoom(on) {
+  $("#drawer").classList.toggle("zoomed", on);
+  $("#d-zoom").setAttribute("aria-pressed", String(on));
+  $("#d-zoom").textContent = on ? "Smaller page" : "Larger page";
+  if (state.current) renderPreview(state.current);  // draw the pages again at the new size
+}
+
+let openSeq = 0;
 async function openDoc(id, silent = false) {
+  const seq = silent ? openSeq : ++openSeq;
   let d;
-  try { d = await api(`/api/documents/${id}`); } catch (e) { toast(esc(e.message), { error: true }); return; }
+  try { d = await api(`/api/documents/${id}`); } catch (e) { if (seq === openSeq) toast(esc(e.message), { error: true }); return; }
+  if (seq !== openSeq) return;  // another document was opened (or this one closed) while this one loaded
   const prev = state.current;
   state.current = d;
   if (location.hash !== `#doc=${d.id}`) history.replaceState(null, "", `#doc=${d.id}`);
@@ -853,29 +1004,18 @@ async function openDoc(id, silent = false) {
   if (!silent || !drawer.classList.contains("open")) {
     drawer.classList.add("open");
     drawer.setAttribute("aria-hidden", "false");
-    $("#drawer-backdrop").hidden = false;
   }
+  layoutReader();
   const busy = d.status === "queued" || d.status === "processing";
   $("#d-title").textContent = busy ? d.original_name : (d.title || d.original_name);
   $("#d-filename").textContent = busy ? "Analyzing…" : `${d.stored_name}  ·  originally “${d.original_name}”`;
 
   // Only reload the preview when the file changed (avoids flicker while polling)
-  const fileKey = `${d.id}:${d.stored_path}`;
+  const fileKey = `${d.id}:${d.stored_path}:${d.pages}:${SPLIT.matches}`;
   const pv = $("#d-preview");
   if (pv.dataset.key !== fileKey) {
     pv.dataset.key = fileKey;
-    const url = `/api/documents/${d.id}/file`;
-    if (d.ext === ".pdf" && inlinePdfUnsupported()) {
-      // Phones block a PDF inside the page (Android Chrome) or show only its first page (iPhone): show the
-      // pages as images instead, drawn on the server at this screen's resolution.
-      const w = Math.min(2400, Math.max(200, Math.ceil((pv.clientWidth || innerWidth) * (window.devicePixelRatio || 1) / 200) * 200));
-      const v = encodeURIComponent(d.updated_at);
-      pv.innerHTML = `<div class="pages">${Array.from({ length: d.pages || 1 }, (_, i) =>
-        `<img src="/api/documents/${d.id}/page/${i}?w=${w}&v=${v}" alt="Page ${i + 1}" loading="${i < 2 ? "eager" : "lazy"}">`).join("")}</div>`;
-    } else {
-      pv.innerHTML = d.ext === ".pdf" ? `<iframe src="${url}#view=FitH" title="Preview"></iframe>`
-        : `<img src="${url}" alt="Document preview">`;
-    }
+    renderPreview(d);
   }
   $("#d-download").href = `/api/documents/${d.id}/file?download=true`;
   $("#d-open").href = `/api/documents/${d.id}/file`;
@@ -893,7 +1033,7 @@ async function openDoc(id, silent = false) {
   else if (d.status === "error") { cls = "warn"; headline = "Processing failed"; }
   else if (d.import_mode === "asis") { headline = "Imported as-is — original file and name kept, no AI. Details come from the filename and PDF metadata."; }
   else if (d.ai_used) { cls = "ai"; headline = `AI-assisted — ${esc(d.ai_reason || "")}`; }
-  else if (d.needs_review) { cls = "warn"; headline = "Please check these details"; }
+  else if (d.needs_review) { cls = "warn"; headline = `<b>Please check these details.</b> ${reviewReason(d)}`; }
   if (d.deleted_at) {
     const gone = new Date(new Date(d.deleted_at).getTime() + state.trashDays * 864e5);
     cls = "warn";
@@ -918,7 +1058,11 @@ async function openDoc(id, silent = false) {
     form.notes.value = d.notes || "";
     form.auto_rename.checked = d.import_mode !== "asis";
     $("#d-text").textContent = d.content || "(no text extracted)";
+    shownDetails = readDetails();
+    if (!silent) clearHighlight();
   }
+  renderNewName();
+  $("#d-save").textContent = d.needs_review && d.status === "done" ? "Looks right, file it" : "Save";
   $$("#d-form input, #d-form select, #d-form textarea, #d-form button, [data-reprocess]")
     .forEach((el) => (el.disabled = busy || !!d.deleted_at));
   $("#d-delete").disabled = busy;
@@ -927,31 +1071,40 @@ async function openDoc(id, silent = false) {
 }
 
 function closeDoc() {
+  openSeq++;
+  shownDetails = null;
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
-  $("#drawer-backdrop").hidden = true;
   $("#d-preview").innerHTML = "";
   $("#d-preview").dataset.key = "";
   state.current = null;
+  layoutReader();
   history.replaceState(null, "", location.pathname + location.search);
 }
 
 async function saveDoc(e) {
   e.preventDefault();
   const f = e.target;
-  const body = {
-    title: f.title.value, doc_type: f.doc_type.value, doc_date: f.doc_date.value || null,
-    correspondent: f.correspondent.value, account: f.account.value, tags: f.tags.value,
-    summary: f.summary.value, notes: f.notes.value, auto_rename: f.auto_rename.checked,
-  };
-  if (f.amount.value === "") body.clear_amount = true; else body.amount = parseFloat(f.amount.value);
+  // Send only what was changed here: the list stays usable beside the form, so tags, say, may have been changed there.
+  const now = readDetails(), body = { auto_rename: f.auto_rename.checked };
+  for (const k of Object.keys(now)) if (now[k] !== shownDetails?.[k]) body[k] = now[k];
+  if (body.doc_date === "") body.doc_date = null;
+  if (body.amount === "") { delete body.amount; body.clear_amount = true; }
+  else if (body.amount !== undefined) body.amount = parseFloat(body.amount);
+  const id = state.current.id, reviewed = state.current.needs_review && state.current.status === "done";
+  const at = state.items.findIndex((x) => x.id === id);
   try {
-    const d = await api(`/api/documents/${state.current.id}`, {
+    const d = await api(`/api/documents/${id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     toast(`Saved${body.auto_rename ? ` as ${esc(d.stored_name)}` : ""}`);
+    if (state.current?.id === id) shownDetails = now;  // saved: nothing left to lose
     await refresh();
-    openDoc(d.id, false);
+    if (state.current?.id !== id) return;  // another document was opened meanwhile
+    // Checked one off: go on to the next that needs it, from here down, then from the top
+    const next = reviewed && SPLIT.matches && [...state.items.slice(Math.max(at, 0)), ...state.items]
+      .find((x) => x.needs_review && x.status === "done" && x.id !== id);
+    openDoc(next ? next.id : id, false);
   } catch (err) { toast("Save failed: " + esc(err.message), { error: true }); }
 }
 
@@ -972,10 +1125,16 @@ async function deleteDoc(d = state.current) {
   if (d.deleted_at && !confirm(`Delete “${name}” forever? This can't be undone.`)) return;
   try {
     await api(`/api/documents/${d.id}${d.deleted_at ? "?permanent=true" : ""}`, { method: "DELETE" });
-    if (state.current?.id === d.id) closeDoc();
+    const at = state.items.findIndex((x) => x.id === d.id), wasOpen = state.current?.id === d.id;
+    if (wasOpen && !SPLIT.matches) closeDoc();
     if (d.deleted_at) toast("Deleted forever");
     else toast(`Moved “${esc(name)}” to the trash <button type="button" class="toast-btn" data-undo="${d.id}">Undo</button>`, { ttl: 8000 });
-    refresh();
+    await refresh();
+    if (wasOpen && state.current?.id === d.id) {  // beside the list: show the one that took its place
+      const next = state.items[Math.min(Math.max(at, 0), state.items.length - 1)];
+      shownDetails = null;
+      if (next) openDoc(next.id); else closeDoc();
+    }
   } catch (e) { toast(esc(e.message), { error: true }); }
 }
 
@@ -993,6 +1152,7 @@ async function emptyTrash() {
   if (!confirm(`Delete all ${n} document${n === 1 ? "" : "s"} in the trash forever? This can't be undone.`)) return;
   try {
     const r = await api("/api/trash/empty", { method: "POST" });
+    if (state.current?.deleted_at) closeDoc();
     toast(`Deleted ${r.deleted} document${r.deleted === 1 ? "" : "s"} forever`);
     refresh();
   } catch (e) { toast(esc(e.message), { error: true }); }
@@ -1476,6 +1636,10 @@ async function runBulk(ids, action, value = "", { undo = false } = {}) {
     toast(msg, { error: !r.done && r.skipped.length > 0, ttl: r.skipped.length || undo ? 8000 : 4000 });
     state.selected.clear();
     await refresh();
+    if (state.current && undone.includes(state.current.id)) {  // it's open beside the list
+      if (["trash", "restore", "delete_forever"].includes(action)) closeDoc();
+      else if (!unsaved()) openDoc(state.current.id);
+    }
     return r;
   } catch (e) { toast(esc(e.message), { error: true }); }
 }
@@ -1747,15 +1911,19 @@ function init() {
     if (!b) return;
     if (b.dataset.folderMenu !== undefined) return openFolderMenu(b);
     if (b.dataset.newFolder !== undefined) return newFolder();
+    const view = b.dataset.folder !== undefined || b.dataset.quick !== undefined;
     if (b.dataset.folder !== undefined) state.folder = state.folder === b.dataset.folder ? "" : b.dataset.folder;
     else if (b.dataset.type !== undefined) state.type = state.type === b.dataset.type ? "" : b.dataset.type;
     else if (b.dataset.year !== undefined) { state.year = state.year === b.dataset.year ? "" : b.dataset.year; state.date_from = state.date_to = ""; $("#f-from").value = $("#f-to").value = ""; }
     else if (b.dataset.tag !== undefined) state.tag = state.tag === b.dataset.tag ? "" : b.dataset.tag;
     else if (b.dataset.quick === "review") state.review = !state.review;
-    else if (b.dataset.quick === "trash") { state.trash = !state.trash; closeDoc(); }
-    else if (b.dataset.quick === "all" || b.id === "btn-clear") return clearFilters();
+    else if (b.dataset.quick === "trash") {
+      state.trash = !state.trash;
+      if (!SPLIT.matches) closeDoc();
+    }
+    else if (b.dataset.quick === "all" || b.id === "btn-clear") return clearFilters().then(followList);
     else return;
-    refresh();
+    refresh().then(() => { if (view) followList(); });
   });
   $("#f-corr").addEventListener("change", (e) => { state.correspondent = e.target.value; refresh(); });
   const rangeChange = () => {
@@ -1793,7 +1961,24 @@ function init() {
       return;
     }
     if (e.target.closest("[data-restore]")) return restoreDoc(+card.dataset.id);
-    openDoc(+card.dataset.id);
+    openCard(card);
+  });
+  const openCard = (card) => {
+    const id = +card.dataset.id;
+    if (SPLIT.matches && state.current?.id === id) return;
+    if (!mayLeave()) return;
+    if (SPLIT.matches) rememberReader(true);
+    openDoc(id);
+  };
+  $("#list").addEventListener("keydown", (e) => {
+    if (!e.target.matches(".doc")) return;  // not from a button or link inside the row
+    if (e.key === "Enter" || (e.key === " " && state.selecting)) {
+      e.preventDefault();
+      if (state.selecting) pick(+e.target.dataset.id, e.shiftKey); else openCard(e.target);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const rows = $$("#list .doc"), to = rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
+      if (to) { e.preventDefault(); to.focus(); }
+    }
   });
   $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
   $("#list").addEventListener("dragstart", dragStart);
@@ -1851,11 +2036,26 @@ function init() {
     const name = e.target.closest(".watch-folder").querySelector("[data-k=name]");
     if (!name.value.trim()) name.value = e.target.value.replace(/\/+$/, "").split("/").pop();
   });
-  $("#d-close").addEventListener("click", closeDoc);
-  $("#drawer-backdrop").addEventListener("click", closeDoc);
+  const leaveDoc = () => {
+    if (!mayLeave()) return;
+    if (SPLIT.matches) rememberReader(false);
+    closeDoc();
+  };
+  $("#d-close").addEventListener("click", leaveDoc);
+  $("#drawer-backdrop").addEventListener("click", leaveDoc);
+  $("#d-zoom").addEventListener("click", () => setZoom(!$("#drawer").classList.contains("zoomed")));
+  $("#d-form").addEventListener("focusin", (e) => { if (e.target.name) highlight(e.target.name); });
+  $("#d-form").addEventListener("input", renderNewName);
+  SPLIT.addEventListener("change", () => {  // the window was resized across the limit, or a tablet turned
+    renderList();
+    layoutReader();
+    if (state.current) openDoc(state.current.id, true);
+  });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && state.current) closeDoc();
-    else if (e.key === "Escape" && state.selecting && !document.querySelector("dialog[open]")) setSelecting(false);
+    const dialog = document.querySelector("dialog[open]");
+    if (e.key === "Escape" && !dialog && state.selecting && SPLIT.matches) setSelecting(false);
+    else if (e.key === "Escape" && !dialog && state.current) leaveDoc();
+    else if (e.key === "Escape" && !dialog && state.selecting) setSelecting(false);
     if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
       e.preventDefault(); $("#q").focus();
     }
@@ -1937,7 +2137,7 @@ function init() {
 function clearFilters() {
   Object.assign(state, { folder: "", type: "", correspondent: "", tag: "", year: "", date_from: "", date_to: "", min_amount: "", max_amount: "", review: false, trash: false });
   ["#f-from", "#f-to", "#f-min", "#f-max"].forEach((s) => ($(s).value = ""));
-  refresh();
+  return refresh();
 }
 
 // ------------------------------------------------------------------ installed app & share target
@@ -1992,6 +2192,7 @@ async function receiveShared() {
   await refresh();
   const m = location.hash.match(/^#doc=(\d+)$/);
   if (m) openDoc(+m[1]);
+  else if (location.hash !== "#scan") followList();
   if (location.hash === "#scan") openScan(false);
   await receiveShared();
 })();

@@ -135,6 +135,12 @@ def main():
                 break
             time.sleep(2)
 
+        def located_on(doc_id, *fields):
+            """The page highlight finds these details, each as a small box inside the page."""
+            found = call("GET", f"/api/documents/{doc_id}/places")
+            return all(f in found and found[f]["page"] == 0 and min(found[f]["box"]) > 0
+                       and found[f]["box"][0] + found[f]["box"][2] <= 1 and found[f]["box"][3] < 0.1 for f in fields)
+
         checks = [
             ("text PDF invoice renamed", docs["scan"]["stored_name"] == "2026-03-14_Acme-Plumbing-LLC_Invoice_1545.00.pdf"),
             ("scanned statement: OCR + sender", docs["IMG"]["correspondent"] == "Wells Fargo"
@@ -151,6 +157,8 @@ def main():
             ("camera scan: saved, read and renamed", docs["camera"]["pages"] == 1
              and docs["camera"]["doc_date"] == "2026-04-02" and docs["camera"]["amount"] == 212.40),
             ("full-text search finds OCR text", call("GET", "/api/documents?q=everyday%20checking")["total"] >= 1),
+            ("details are located on a text PDF", located_on(ids["scan"], "amount", "doc_date", "correspondent")),
+            ("details are located on a scan (OCR)", located_on(ids["camera"], "amount", "doc_date")),
             ("no AI was used", not any(d["ai_used"] for d in docs.values())),
         ]
         # Trash round trip: delete -> hidden from the library, listed in the trash -> restore

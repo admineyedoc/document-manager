@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile as StarletteUpload
 from pydantic import BaseModel
 
-from . import ai, analyze, auth, backup, config, db, extract, folders, lifecycle, mfa, ocr, processor, scan, trash, vault, watcher
+from . import ai, analyze, auth, backup, config, db, extract, folders, lifecycle, mfa, ocr, places, processor, scan, trash, vault, watcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("document-manager")
@@ -888,6 +888,25 @@ def get_page(doc_id: int, index: int, w: int = Query(1000, ge=200, le=2400)):
     if jpeg is None:
         raise HTTPException(404, "No such page")
     return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
+@lru_cache(maxsize=64)
+def _places(path: str, version: str, details: tuple) -> dict:
+    """version: the document's updated_at. details: the values to look for, so any edit is looked up afresh."""
+    return places.find(_file_bytes(path, version), dict(details))
+
+
+@app.get("/api/documents/{doc_id}/places")
+def get_places(doc_id: int):
+    """Where each detail is written on the page, to highlight it next to the form. Can take a few seconds for a
+    scan (its words are read again with local OCR), so the page asks only when someone selects a field."""
+    doc = _doc_or_404(doc_id)
+    if doc["status"] in ("queued", "processing"):
+        raise HTTPException(409, "Document is still being processed")
+    path = processor.abs_path(doc)
+    if not path.exists():
+        raise HTTPException(404, "File missing on disk")
+    return _places(str(path), doc["updated_at"], tuple((k, doc[k]) for k in places.FIELDS))
 
 
 @app.get("/api/documents/{doc_id}/thumb")
