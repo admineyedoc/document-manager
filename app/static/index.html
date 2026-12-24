@@ -22,7 +22,7 @@
       <input id="q" type="search" placeholder='Search everything… e.g. chase 2025, "property tax", water bill' autocomplete="off">
     </div>
     <div class="top-actions">
-      <button id="btn-camera" class="btn primary icon camera-btn" title="Scan with camera" aria-label="Scan with camera"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button id="btn-camera" class="btn primary icon camera-btn" title="Scan with camera" aria-label="Scan with camera"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span class="btn-label">Scan</span></button>
       <div class="split">
         <button id="btn-upload" class="btn primary split-main" title="Add and analyze documents">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 16V4m0 0l-5 5m5-5l5 5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -98,6 +98,7 @@
 
     <main class="results">
       <div class="results-head">
+        <h2 class="view-title" id="view-title"></h2>
         <button class="btn subtle filters-toggle" id="btn-filters" aria-controls="sidebar" aria-expanded="false">Filters <span id="filter-count"></span></button>
         <div id="result-count" class="muted"></div>
         <div class="active-filters" id="active-filters"></div>
@@ -158,12 +159,18 @@
         <div class="drawer-title" id="d-title"></div>
         <div class="muted small" id="d-filename"></div>
       </div>
-      <button class="btn icon" id="d-close" aria-label="Close">✕</button>
+      <button class="btn icon" id="d-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
     <div class="drawer-body">
-      <div class="preview" id="d-preview"></div>
+      <div class="d-status" id="d-status"></div>
+      <div class="preview-col">
+        <div class="preview" id="d-preview"></div>
+        <div class="preview-foot">
+          <span id="d-found" role="status"></span>
+          <button type="button" class="btn subtle" id="d-zoom" aria-pressed="false">Larger page</button>
+        </div>
+      </div>
       <div class="meta">
-        <div id="d-status"></div>
         <form id="d-form" autocomplete="off">
           <label>Title<input name="title"></label>
           <div class="row2">
@@ -180,8 +187,9 @@
           <label>Summary<textarea name="summary" rows="2"></textarea></label>
           <label>Notes<textarea name="notes" rows="2"></textarea></label>
           <label class="check"><input type="checkbox" name="auto_rename" checked> Rename file to match these details</label>
+          <div class="new-name"><span>File name</span><code id="d-newname"></code></div>
           <div class="form-actions">
-            <button type="submit" class="btn primary">Save</button>
+            <button type="submit" class="btn primary" id="d-save">Save</button>
             <a class="btn subtle" id="d-download">Download</a>
             <a class="btn subtle" id="d-open" target="_blank" rel="noopener">Open</a>
           </div>

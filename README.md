@@ -297,6 +297,17 @@ Changing the search clears the selection. **Done** or Esc leaves select mode.
 The **− / +** buttons above the results change the row size: **list** (one line per document, no thumbnails),
 **compact**, **normal** and **large**. The browser remembers your choice.
 
+On a **wide window** (1180 pixels or more) the open document stays beside the list: its page, its details and the list
+are all in view, and a list in date order is grouped by month.
+- **Select a field** (type, date, sender, amount or account) to highlight where it's written on the page. Scans take
+  a few seconds the first time, because their words are read again with local OCR.
+- The new **file name** shows as you edit. For a document marked **Review**, **Looks right, file it** saves it and opens
+  the next one that needs a look.
+- **Larger page** gives the page the full width. **Open** shows the file in the browser's own viewer, to print or
+  select text.
+- **✕** or Esc closes the document and gives the list the whole width; the browser remembers that. ↑ and ↓ move through
+  the list and Enter opens a document.
+
 - Full-text search (SQLite FTS5, stemmed) over title, sender, type, tags, summary, notes, the full document
   text, and the original filename. Words are prefix-matched and ANDed; use `"quotes"` for phrases.
 - Filters: type, year, sender, tag, date range, amount range, "needs review".
@@ -359,6 +370,7 @@ app/main.py       FastAPI routes + static UI
 app/processor.py  pipeline: ingest → extract → analyze → (AI) → rename/file
 app/extract.py    PDF text / OCR orchestration, thumbnails, straightening
 app/ocr.py        Tesseract OCR + orientation detection
+app/places.py     where on the page a detail is written (highlights in the document view)
 app/analyze.py    local classification & metadata rules, filename builder
 app/ai.py         Claude fallback (structured output)
 app/backup.py     database snapshots + library consistency check

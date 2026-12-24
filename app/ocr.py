@@ -13,6 +13,9 @@ from PIL import Image
 log = logging.getLogger(__name__)
 
 OCR_LANGS = os.environ.get("DM_OCR_LANGS", "eng")
+# Pages are already read in parallel (DM_WORKERS). Tesseract's own threads on top of that fight over the processor
+# and can make a page take many times longer. Tesseract inherits this from the app.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 try:
     import pytesseract
@@ -74,17 +77,22 @@ def _tesseract_orientation(img: Image.Image) -> int:
     return (360 - cw) % 360
 
 
-def _tesseract_recognize(img: Image.Image):
+def _tesseract_words(img: Image.Image):
+    """Every recognized word: (its line, left, top, width, height, text, confidence)."""
     d = pytesseract.image_to_data(img, lang=OCR_LANGS, config="--psm 3", output_type=pytesseract.Output.DICT)
-    W, H = img.size
-    lines: dict[tuple, list] = {}
     for i, word in enumerate(d["text"]):
         word = (word or "").strip()
         conf = float(d["conf"][i])
-        if not word or conf < 0:
-            continue
-        key = (d["block_num"][i], d["par_num"][i], d["line_num"][i])
-        lines.setdefault(key, []).append((d["left"][i], d["top"][i], d["height"][i], word, conf / 100.0))
+        if word and conf >= 0:
+            yield ((d["block_num"][i], d["par_num"][i], d["line_num"][i]), d["left"][i], d["top"][i],
+                   d["width"][i], d["height"][i], word, conf / 100.0)
+
+
+def _tesseract_recognize(img: Image.Image):
+    W, H = img.size
+    lines: dict[tuple, list] = {}
+    for key, left, top, _, height, word, conf in _tesseract_words(img):
+        lines.setdefault(key, []).append((left, top, height, word, conf))
     items = []
     for words in lines.values():
         words.sort()
@@ -94,10 +102,15 @@ def _tesseract_recognize(img: Image.Image):
     return items
 
 
+def _enlarge(img: Image.Image) -> Image.Image:
+    if img.width >= 1200:
+        return img
+    scale = 1200 / img.width  # Tesseract reads small text far better at ~300 dpi
+    return img.resize((int(img.width * scale), int(img.height * scale)), Image.LANCZOS)
+
+
 def _tesseract(img: Image.Image) -> tuple[str, float, int]:
-    if img.width < 1200:  # Tesseract reads small text far better at ~300 dpi
-        scale = 1200 / img.width
-        img = img.resize((int(img.width * scale), int(img.height * scale)), Image.LANCZOS)
+    img = _enlarge(img)
     correction = _tesseract_orientation(img)
     if correction:
         img = img.rotate(correction, expand=True)
@@ -125,3 +138,12 @@ def ocr_image_oriented(img: Image.Image) -> tuple[str, float, int]:
     if correction:
         log.info("OCR (%s): page was rotated; corrected by %d°", ENGINE, correction)
     return text, conf, correction
+
+
+def word_boxes(img: Image.Image) -> list[tuple]:
+    """The words on an upright page: (x0, y0, x1, y1, text), as fractions of its width and height."""
+    if not AVAILABLE:
+        return []
+    img = _enlarge(img if img.mode in ("RGB", "L") else img.convert("RGB"))
+    W, H = img.size
+    return [(x / W, y / H, (x + w) / W, (y + h) / H, text) for _, x, y, w, h, text, _ in _tesseract_words(img)]

@@ -9,6 +9,23 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+### Added
+- **The document opens beside the list on wide windows** (1180 pixels or more), instead of over it. The first document
+  opens by itself; ✕ or Esc gives the list the whole width, and the browser remembers that. Phones and smaller windows
+  work as before.
+- **See where a detail was read.** On a wide window, selecting the type, date, sender, amount or account highlights it on
+  the page. It works without AI, for text PDFs and (after a few seconds of local OCR) scans.
+- **Looks right, file it** saves a document marked Review and, on a wide window, opens the next one. The message says why
+  it needs a look.
+- The new file name shows while you edit the details. The list is grouped by month when it's in date order, and
+  works from the keyboard (↑, ↓, Enter).
+- **Scan** has its own button on computers too.
+
+### Changed
+- Leaving a document with unsaved changes asks first, and saving sends only the fields you changed.
+- **Scans are read faster on busy servers.** Tesseract now uses one thread per page, because documents are already read in
+  parallel. Set `OMP_THREAD_LIMIT` to change it.
+
 ## [2.13.4] - 2026-12-09
 
 ### Changed
