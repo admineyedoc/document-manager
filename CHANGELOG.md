@@ -9,6 +9,8 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-24
+
 ### Added
 - **The document opens beside the list on wide windows** (1180 pixels or more), instead of over it. The first document
   opens by itself; ✕ or Esc gives the list the whole width, and the browser remembers that. Phones and smaller windows
