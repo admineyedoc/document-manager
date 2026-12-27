@@ -9,6 +9,19 @@ Releasing: add a section below (move items out of *Unreleased*), commit, then ta
 
 ## [Unreleased]
 
+## [2.14.1] - 2026-12-26
+
+### Changed
+- **Calmer, more even look.** The area behind an open document is neutral grey instead of blue, the list's buttons share
+  one height, spacing and corners follow one scale, and symbols in the text are now icons.
+- AI, OCR, as-is and folder badges are grey, so **Review** and errors stand out.
+- The date range filter shows whole dates, on two lines.
+
+### Fixed
+- Buttons in the dark theme, and badges, selected filters and small text in the light theme, are easier to read.
+- The closed document panel no longer casts a grey shadow along the right edge of the screen on phones.
+- The **Show** button on the sign-in and setup pages is inside the password field again.
+
 ## [2.14.0] - 2026-12-24
 
 ### Added

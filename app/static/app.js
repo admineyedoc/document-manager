@@ -217,10 +217,17 @@ function dayBlock(d) {
     date.toLocaleDateString(undefined, { month: "short" })}</span></div>`;
 }
 
-const ICON_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_DELETE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 001 1h8a1 1 0 001-1l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const icon = (paths) => `<svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const ICON_OK = icon('<path d="M20 6 9 17l-5-5"/>');
+const ICON_WARN = icon('<path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/>');
+const ICON_X = icon('<path d="M18 6 6 18M6 6l12 12"/>');
+const ICON_MORE = icon('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>');
+const ICON_LOCK = icon('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>');
+const ICON_FOLDER = icon('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
+const ICON_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_DELETE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 001 1h8a1 1 0 001-1l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const ICON_RESTORE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8 8 0 00-6.3 3.1M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_RESTORE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8 8 0 00-6.3 3.1M4 4v4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const daysLeft = (d) => Math.ceil((new Date(d.deleted_at).getTime() + state.trashDays * 864e5 - Date.now()) / 864e5);
 
 function docCard(d) {
@@ -281,7 +288,7 @@ function docCard(d) {
 
 function renderActiveFilters() {
   const f = [];
-  const add = (key, label) => f.push(`<button class="chip" data-clear="${key}">${esc(label)} ✕</button>`);
+  const add = (key, label) => f.push(`<button class="chip" data-clear="${key}">${esc(label)} ${ICON_X}</button>`);
   if (state.folder) add("folder", `Folder: ${state.folder}`);
   if (state.type) add("type", state.types[state.type] || state.type);
   if (state.correspondent) add("correspondent", state.correspondent);
@@ -327,7 +334,7 @@ async function loadFacets() {
         ${x.watched ? 'title="Watched folder: what\'s saved to its NAS folder is listed here"' : ""}>
         <span>${esc(x.value)}</span><span class="count">${x.count || ""}</span></button>
       <button type="button" class="folder-more" data-folder-menu="${esc(x.value)}" aria-haspopup="menu" aria-expanded="false"
-        aria-label="Options for the folder ${esc(x.value)}" title="Rename or delete">⋯</button></div>`).join("")
+        aria-label="Options for the folder ${esc(x.value)}" title="Rename or delete">${ICON_MORE}</button></div>`).join("")
     + `<button class="filter-link new-folder" data-new-folder>+ New folder</button>`;
   $$("[data-quick]").forEach((b) => b.classList.toggle("active",
     b.dataset.quick === "all" ? !state.folder && !state.review && !state.trash : !!state[b.dataset.quick]));
@@ -446,7 +453,7 @@ function renderScan() {
       ${p.status === "error" ? `<span class="scan-state err" title="${esc(p.error)}">Tap to retry</span>` : ""}
       ${p.status === "ready" && !p.found ? '<span class="scan-flag" title="No page edges found — tap to set the corners">Check</span>' : ""}
       <figcaption>${i + 1}</figcaption>
-      <button type="button" class="scan-x" data-remove="${i}" aria-label="Remove page ${i + 1}">✕</button>
+      <button type="button" class="scan-x" data-remove="${i}" aria-label="Remove page ${i + 1}">${ICON_X}</button>
       ${i > 0 ? `<button type="button" class="scan-left" data-left="${i}" aria-label="Move page ${i + 1} earlier">◀</button>` : ""}
     </figure>`).join("")
     : `<div class="scan-empty">No pages yet</div>`;
@@ -710,7 +717,7 @@ function liveHint(text) { $("#live-hint").textContent = text; $("#live-hint").hi
 
 function renderLiveAuto() {
   const b = $("#live-auto");
-  b.textContent = live.auto ? "Auto ✓" : "Auto off";
+  b.textContent = live.auto ? "Auto on" : "Auto off";
   b.classList.toggle("on", live.auto);
 }
 
@@ -1175,7 +1182,7 @@ async function openSettings() {
   form.watch_dir.value = s.watch.folder;
   const w = s.watch, li = w.last_import;
   $("#watch-status").innerHTML = [
-    w.enabled ? (w.exists ? '<span class="ok">✓ Watching</span>' : '<span class="bad">⚠ Folder missing</span>') : "Off",
+    w.enabled ? (w.exists ? `<span class="ok">${ICON_OK} Watching</span>` : `<span class="bad">${ICON_WARN} Folder missing</span>`) : "Off",
     `${w.imported} imported${w.duplicates ? `, ${w.duplicates} duplicate${w.duplicates > 1 ? "s" : ""} skipped` : ""} since the app started`,
     w.waiting ? `${w.waiting} waiting` : "",
     li ? `last: ${esc(li.file)}` : "",
@@ -1183,8 +1190,8 @@ async function openSettings() {
   ].filter(Boolean).join(" · ");
   renderWatchFolders(s.watch);
   $("#settings-status").innerHTML = `
-    <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `✓ Local OCR: ${esc(s.ocr_engine)}` : "⚠ No local OCR engine — scanned documents need AI"}</div>
-    <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? "✓ Anthropic API key set" : "⚠ No Anthropic API key — add one under AI assistance above"}</div>
+    <div class="${s.local_ocr ? "ok" : "bad"}">${s.local_ocr ? `${ICON_OK} Local OCR: ${esc(s.ocr_engine)}` : `${ICON_WARN} No local OCR engine — scanned documents need AI`}</div>
+    <div class="${s.ai_credentials ? "ok" : "bad"}">${s.ai_credentials ? `${ICON_OK} Anthropic API key set` : `${ICON_WARN} No Anthropic API key — add one under AI assistance above`}</div>
     <div class="muted">Library: ${esc(s.data_dir)}</div>`;
   form.backup_enabled.checked = s.backup.enabled;
   form.backup_time.value = s.backup.time;
@@ -1197,11 +1204,11 @@ async function openSettings() {
   $("#account-note").hidden = !s.auth.env_managed;
   const enc = s.encryption || {};
   $("#encryption-row").hidden = !s.auth.enabled;
-  $("#encryption-text").textContent = enc.enabled
-    ? "🔒 Library encrypted (AES-256). Your password unlocks it after a restart."
+  $("#encryption-text").innerHTML = enc.enabled
+    ? `${ICON_LOCK} Library encrypted (AES-256). Your password unlocks it after a restart.`
     : "Library not encrypted.";
   $("#show-recovery").hidden = !enc.enabled;
-  $("#mfa-text").textContent = s.auth.mfa ? "🔐 Two-factor sign-in is on." : "Two-factor sign-in is off.";
+  $("#mfa-text").innerHTML = s.auth.mfa ? `${ICON_LOCK} Two-factor sign-in is on.` : "Two-factor sign-in is off.";
   $("#list-fields").innerHTML = Object.entries(s.list_field_labels).map(([k, label]) =>
     `<label class="check-row"><input type="checkbox" data-field="${k}"${s.list_fields[k] ? " checked" : ""}> <span>${esc(label)}</span></label>`).join("");
   $("#app-version").textContent = `Document Manager by bah software · ${s.version}${s.commit ? ` · ${s.commit}` : ""}`;
@@ -1243,7 +1250,7 @@ async function saveSettings(e) {
 function renderAIKey(k) {
   const fromEnv = k.source === "env";
   $("#ai-key-status").textContent = fromEnv ? `· ${k.masked}, set in the compose file (ANTHROPIC_API_KEY)`
-    : k.source === "settings" ? `· ✓ ${k.masked}` : k.source === "profile" ? "· using the server's `ant auth login` sign-in" : "· not set";
+    : k.source === "settings" ? `· saved, ${k.masked}` : k.source === "profile" ? "· using the server's Anthropic sign-in" : "· not set";
   $("#ai-key-edit").hidden = fromEnv;
   $("#ai-key-note").hidden = fromEnv;
   $("#ai-key-remove").hidden = k.source !== "settings";
@@ -1318,8 +1325,8 @@ function showRecoveryCodes(codes) {
 
 async function renderSecurity() {
   const s = await api("/api/security");
-  $("#mfa-text").textContent = s.enabled ? "🔐 Two-factor sign-in is on." : "Two-factor sign-in is off.";
-  $("#totp-status").textContent = s.totp ? "✓ On" : "Not set up";
+  $("#mfa-text").innerHTML = s.enabled ? `${ICON_LOCK} Two-factor sign-in is on.` : "Two-factor sign-in is off.";
+  $("#totp-status").innerHTML = s.totp ? `${ICON_OK} On` : "Not set up";
   $("#totp-setup").hidden = s.totp;
   $("#totp-remove").hidden = !s.totp;
   $("#passkey-list").innerHTML = s.passkeys.map((p) => `<li><span><b>${esc(p.name)}</b>
@@ -1438,8 +1445,8 @@ function renderBackup(b) {
   $("#backup-tz").textContent = b.timezone === BROWSER_TZ ? BROWSER_TZ : `${b.timezone} (saving switches to ${BROWSER_TZ})`;
   const last = b.last;
   $("#backup-status").innerHTML = [
-    last ? (last.ok ? `<span class="ok">✓ Last snapshot ${fmtWhen(last.at)}</span> · ${fmtSize(last.size)}`
-      : `<span class="bad">⚠ Last snapshot failed ${fmtWhen(last.at)}: ${esc(last.error)}</span>`) : "No snapshot yet",
+    last ? (last.ok ? `<span class="ok">${ICON_OK} Last snapshot ${fmtWhen(last.at)}</span> · ${fmtSize(last.size)}`
+      : `<span class="bad">${ICON_WARN} Last snapshot failed ${fmtWhen(last.at)}: ${esc(last.error)}</span>`) : "No snapshot yet",
     b.enabled && b.next ? `next ${new Date(b.next) <= new Date() ? "within a minute" : fmtWhen(b.next)}` : (b.enabled ? "" : "schedule off"),
   ].filter(Boolean).join(" · ");
   const snaps = b.snapshots;
@@ -1471,13 +1478,13 @@ async function checkLibrary() {
     const r = await api("/api/backup/check", { method: "POST" });
     const list = (items, fmt) => `<ul>${items.slice(0, 10).map(fmt).join("")}${items.length > 10 ? `<li>… and ${items.length - 10} more</li>` : ""}</ul>`;
     out.innerHTML = [
-      r.integrity === "ok" ? `<div class="ok">✓ Database OK · ${r.documents.toLocaleString()} documents</div>`
-        : `<div class="bad">⚠ Database damaged: ${esc(r.integrity)} — restore a snapshot (see docs/MAINTENANCE.md)</div>`,
-      r.missing.length ? `<div class="bad">⚠ ${r.missing.length} document file(s) missing — restore them from a backup:</div>`
+      r.integrity === "ok" ? `<div class="ok">${ICON_OK} Database OK · ${r.documents.toLocaleString()} documents</div>`
+        : `<div class="bad">${ICON_WARN} Database damaged: ${esc(r.integrity)} — restore a snapshot (see docs/MAINTENANCE.md)</div>`,
+      r.missing.length ? `<div class="bad">${ICON_WARN} ${r.missing.length} document file(s) missing — restore them from a backup:</div>`
         + list(r.missing, (m) => `<li>#${m.id} ${esc(m.path)}</li>`) : "",
-      r.unknown.length ? `<div class="bad">⚠ ${r.unknown.length} file(s) not in the database — add them back with <code>python -m app.backup reimport</code>${r.encrypted ? "" : " or move them to the inbox's <i>Import as-is</i> folder"}:</div>`
+      r.unknown.length ? `<div class="bad">${ICON_WARN} ${r.unknown.length} file(s) not in the database — add them back with <code>python -m app.backup reimport</code>${r.encrypted ? "" : " or move them to the inbox's <i>Import as-is</i> folder"}:</div>`
         + list(r.unknown, (p) => `<li>${esc(p)}</li>`) : "",
-      !r.missing.length && !r.unknown.length ? '<div class="ok">✓ Every document file is present and accounted for</div>' : "",
+      !r.missing.length && !r.unknown.length ? `<div class="ok">${ICON_OK} Every document file is present and accounted for</div>` : "",
     ].join("");
   } catch (e) { out.innerHTML = `<span class="bad">Check failed: ${esc(e.message)}</span>`; }
   btn.disabled = false;
@@ -1802,7 +1809,7 @@ async function openPickerFolder(path) {
     : `<button type="button" class="linklike" data-open="${esc(c.path)}"${c.title ? ` title="${esc(c.title)}"` : ""}>${esc(c.label)}</button>`).join('<span class="sep">/</span>');
   $("#fp-list").innerHTML = (r.parent != null ? `<li><button type="button" class="fp-item up" data-open="${esc(r.parent)}">↑ Up</button></li>` : "")
     + r.entries.map((d) => `<li><button type="button" class="fp-item${d.usable ? "" : " unusable"}" data-open="${esc(d.path)}"${d.note === "the library" ? " disabled" : ""}>
-        <span class="fp-name">📁 ${esc(d.name)}</span>${d.note ? `<span class="fp-note">${esc(d.note)}</span>` : ""}</button></li>`).join("")
+        <span class="fp-name">${ICON_FOLDER} ${esc(d.name)}</span>${d.note ? `<span class="fp-note">${esc(d.note)}</span>` : ""}</button></li>`).join("")
     + (!r.entries.length ? `<li class="muted small fp-empty">${r.error ? "" : "No subfolders"}</li>` : "");
   if (r.error) { err.textContent = r.error; err.hidden = false; }
   $(".fp-new").hidden = !r.path;
@@ -1826,7 +1833,7 @@ async function newPickerFolder() {
 function folderStatus(f) {
   const li = f.last_import;
   return [
-    !f.enabled ? "Off" : f.exists ? '<span class="ok">✓ Watching</span>' : '<span class="bad">⚠ Folder missing — is the share mounted?</span>',
+    !f.enabled ? "Off" : f.exists ? `<span class="ok">${ICON_OK} Watching</span>` : `<span class="bad">${ICON_WARN} Folder missing — is the share mounted?</span>`,
     f.enabled && f.exists ? `${f.imported} imported since the app started` : "",
     f.waiting ? `${f.waiting} waiting` : "",
     li ? `last: ${esc(li.file)}` : "",

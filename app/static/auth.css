@@ -1,13 +1,13 @@
 :root {
-  --bg: #f6f7f9; --panel: #fff; --text: #1c2330; --muted: #6b7484; --line: #e3e6eb;
-  --accent: #2f6fde; --danger: #c93a3a; --danger-soft: #fdecec;
+  --bg: #f6f7f9; --panel: #fff; --text: #1c2330; --muted: #5f6878; --line: #e3e6eb;
+  --accent: #2f6fde; --accent-ink: #2559bd; --on-accent: #fff; --danger: #c93a3a; --danger-soft: #fdecec;
   --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 32px rgba(16, 24, 40, .08);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111418; --panel: #1a1e24; --text: #e6e9ee; --muted: #949cab; --line: #2b313a;
-    --accent: #6b9cf0; --danger: #ef6b6b; --danger-soft: #3a1c1c;
+    --accent: #6b9cf0; --accent-ink: #7ea9f3; --on-accent: #111418; --danger: #ef6b6b; --danger-soft: #3a1c1c;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 32px rgba(0, 0, 0, .35);
     color-scheme: dark;
   }
@@ -20,35 +20,35 @@ body {
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 main { width: 100%; max-width: 360px; }
-.brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px;
-         font-size: 19px; font-weight: 650; color: var(--accent); }
+.brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 20px;
+         font-size: 19px; font-weight: 600; color: var(--accent); }
 .brand img { display: block; flex: none; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
 .brand-text .name { color: var(--text); }
-.brand-text .byline { font-size: 13px; font-weight: 450; color: var(--muted); }
-.byline b { color: var(--accent); font-weight: 700; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
-        padding: 26px 24px 22px; }
-h1 { margin: 0 0 18px; font-size: 17px; font-weight: 600; }
-label { display: block; margin-bottom: 14px; font-size: 13px; color: var(--muted); }
+.brand-text .byline { font-size: 13px; font-weight: 400; color: var(--muted); }
+.byline b { color: var(--accent-ink); font-weight: 600; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+        padding: 24px 24px 24px; }
+h1 { margin: 0 0 16px; font-size: 17px; font-weight: 600; }
+label { display: block; margin-bottom: 16px; font-size: 13px; color: var(--muted); }
 input[type=text], input[type=password] {
-  display: block; width: 100%; margin-top: 5px; padding: 10px 12px; font: inherit; font-size: 16px;
+  display: block; width: 100%; margin-top: 4px; padding: 12px 12px; font: inherit; font-size: 16px;
   color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; outline: none;
 }
 input[type=text]:focus, input[type=password]:focus { border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-.pw { position: relative; }
+.pw { display: block; position: relative; }
 .pw input { padding-right: 64px; }
-.pw button { position: absolute; right: 6px; bottom: 6px; padding: 4px 8px; border: 0; border-radius: 6px;
+.pw button { position: absolute; right: 6px; bottom: 12px; padding: 4px 8px; border: 0; border-radius: 6px;
              background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .pw button:hover { color: var(--text); }
 label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; cursor: pointer; }
 label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.submit { width: 100%; margin-top: 4px; padding: 11px; border: 0; border-radius: 8px; background: var(--accent);
-          color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.submit { width: 100%; margin-top: 4px; padding: 12px; border: 0; border-radius: 8px; background: var(--accent);
+          color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
 .submit:hover { filter: brightness(1.08); }
 .submit:disabled { opacity: .6; cursor: default; }
-.error { margin: -4px 0 14px; padding: 9px 12px; border-radius: 8px; background: var(--danger-soft);
+.error { margin: -4px 0 16px; padding: 8px 12px; border-radius: 8px; background: var(--danger-soft);
          color: var(--danger); font-size: 13px; }
 .hint { margin-top: 16px; text-align: center; color: var(--muted); font-size: 12px; }
 [hidden] { display: none !important; }
@@ -61,19 +61,19 @@ details.help div { margin-top: 8px; text-align: left; line-height: 1.5; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
        background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; word-break: break-all; }
 main.wide { max-width: 460px; }
-.recovery-key { margin: 4px 0 12px; padding: 14px; border: 1px dashed var(--line); border-radius: 10px; background: var(--bg);
+.recovery-key { margin: 4px 0 12px; padding: 16px; border: 1px dashed var(--line); border-radius: 12px; background: var(--bg);
                 font: 600 15px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em;
                 text-align: center; word-spacing: .2em; user-select: all; overflow-wrap: anywhere; }
 .key-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .ghost { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
          font: inherit; font-size: 13px; cursor: pointer; }
 .ghost:hover { border-color: var(--accent); }
-.notice { margin: -4px 0 14px; padding: 9px 12px; border-radius: 8px; font-size: 13px;
+.notice { margin: -4px 0 16px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
           background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
-a { color: var(--accent); }
+a { color: var(--accent-ink); }
 @media print {
   .key-actions, .submit, #ack-row, .field-note { display: none !important; }
   .card { box-shadow: none; border: 0; }
 }
-.passkey-btn { width: 100%; margin: -4px 0 14px; padding: 9px; }
+.passkey-btn { width: 100%; margin: -4px 0 16px; padding: 8px; }
 input[readonly] { opacity: .7; }
